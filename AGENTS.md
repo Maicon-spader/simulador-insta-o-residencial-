@@ -28,3 +28,7 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+
+- Circuit logic (component catalog, solver, warnings) lives in `src/sim/` as pure TypeScript with tests in `src/test/`; `src/components/sim/` only renders and edits state. Why: electrical rules must be testable without the UI.
