@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Gauge, MousePointer2, RotateCcw, Trash2, Zap } from "lucide-react";
+import { Check, Gauge, MousePointer2, RotateCcw, Trash2, Zap } from "lucide-react";
 import { toast } from "sonner";
 import {
   CATEGORIES,
   DEFS,
   GAUGES,
+  SIZES,
   WIRE_COLORS,
   caption,
   makeComp,
@@ -22,40 +23,35 @@ import { Inspector, fmt } from "./Inspector";
 
 const FREQ = 60;
 
-const SLOTS: Record<string, (i: number) => Pt> = {
-  quadro: (i) => ({ x: 90 + (i % 4) * 115, y: 330 + Math.floor(i / 4) * 180 }),
-  iluminacao: (i) => ({ x: 980 + (i % 5) * 190, y: 90 + Math.floor(i / 5) * 190 }),
-  comando: (i) => ({ x: 960 + (i % 6) * 160, y: 576 }),
-  tomadas: (i) => ({ x: 960 + (i % 6) * 160, y: 832 }),
-};
-
-function freeSpot(type: CompType, comps: Comp[]): Pt {
+/** Lugar onde a peça pedida aparece: no meio do cômodo, sem cair em cima de outra recém-colocada. */
+function freeSpot(type: CompType, scale: number, comps: Comp[]): Pt {
   const d = DEFS[type];
-  const slot = SLOTS[d.category];
-  for (let i = 0; i < 60; i++) {
-    const base = slot ? slot(i) : { x: 100, y: 100 };
-    const pt = type === "chuveiro" ? { x: 1820 - i * 150, y: 300 } : type === "barra_n" || type === "barra_pe" ? { x: 330, y: 170 + i * 60 } : base;
-    const hit = comps.some((c) => {
-      const o = DEFS[c.type];
-      return pt.x < c.x + o.w + 10 && pt.x + d.w + 10 > c.x && pt.y < c.y + o.h + 20 && pt.y + d.h + 20 > c.y;
-    });
-    if (!hit) return pt;
+  let x = Math.round((1040 - (d.w * scale) / 2) / 10) * 10;
+  let y = Math.round((720 - (d.h * scale) / 2) / 10) * 10;
+  while (comps.some((c) => Math.abs(c.x - x) < 20 && Math.abs(c.y - y) < 20)) {
+    x += 30;
+    y += 20;
   }
-  return { x: 700, y: 400 };
+  return { x, y };
 }
+
+const START = (phaseVolt: number): Comp[] => exampleCircuit(phaseVolt).comps.filter((c) => c.type === "fonte");
 
 const sameTerm = (a: TermRef, b: TermRef) => a.comp === b.comp && a.term === b.term;
 
 export function Simulator() {
   const [phaseVolt, setPhaseVolt] = useState(127);
-  const [comps, setComps] = useState<Comp[]>(() => exampleCircuit(127).comps);
-  const [wires, setWires] = useState<Wire[]>(() => exampleCircuit(127).wires);
+  const [comps, setComps] = useState<Comp[]>(() => START(127));
+  const [wires, setWires] = useState<Wire[]>([]);
   const [selection, setSelection] = useState<Selection>(null);
   const [pending, setPending] = useState<{ from: TermRef; points: Pt[] } | null>(null);
   const [color, setColor] = useState("vermelho");
   const [gauge, setGauge] = useState(1.5);
   const [multimeter, setMultimeter] = useState(false);
   const [probes, setProbes] = useState<TermRef[]>([]);
+  const [askCat, setAskCat] = useState(CATEGORIES[1]?.id ?? "iluminacao");
+  const [askType, setAskType] = useState<CompType>("lamp_led");
+  const [askSize, setAskSize] = useState(1);
   const seq = useRef(1);
   const newId = (p: string) => `${p}${Date.now().toString(36)}${seq.current++}`;
 
@@ -85,11 +81,11 @@ export function Simulator() {
     }
   }, [sim, comps]);
 
-  const addComp = (type: CompType) => {
+  const addComp = (type: CompType, scale: number) => {
     const id = newId("c");
     setComps((cs) => {
-      const pt = freeSpot(type, cs);
-      return [...cs, makeComp(type, id, pt.x, pt.y, phaseVolt)];
+      const pt = freeSpot(type, scale, cs);
+      return [...cs, { ...makeComp(type, id, pt.x, pt.y, phaseVolt), scale }];
     });
     setSelection({ kind: "comp", id });
   };
@@ -168,8 +164,8 @@ export function Simulator() {
 
   const load = (empty: boolean) => {
     const ex = exampleCircuit(phaseVolt);
-    setComps(empty ? ex.comps.filter((c) => c.type === "fonte" || c.type === "barra_n" || c.type === "barra_pe") : ex.comps);
-    setWires(empty ? ex.wires.filter((w) => w.id === "w2" || w.id === "w3") : ex.wires);
+    setComps(empty ? START(phaseVolt) : ex.comps);
+    setWires(empty ? [] : ex.wires);
     setSelection(null);
     setPending(null);
     setProbes([]);
@@ -180,14 +176,7 @@ export function Simulator() {
   const [pa, pb] = probes;
   const probeV = pa && pb ? voltageBetween(sim, `${pa.comp}:${pa.term}`, `${pb.comp}:${pb.term}`) : null;
 
-  const hint = multimeter
-    ? probeV === null
-      ? "Multímetro: clique em dois parafusos dourados para medir a tensão entre eles."
-      : `Multímetro: ${fmt(probeV, 1)} V entre os dois pontos. Clique em outro parafuso para medir de novo.`
-    : pending
-      ? "Agora clique em outro parafuso para terminar o fio. Clique no vazio para fazer uma curva. Esc cancela."
-      : "Clique em um parafuso dourado para começar um fio. Arraste as peças para mudar de lugar.";
-
+  const askCls = "min-w-0 rounded-md border border-input bg-background px-2 py-1.5 text-sm font-bold";
   const btn = "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-bold transition-colors";
 
   return (
@@ -260,7 +249,6 @@ export function Simulator() {
               type="button"
               role="radio"
               aria-checked={gauge === g.mm2}
-              title={`Aguenta até ${fmt(g.capacity, 1)} A`}
               className={`flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-bold ${gauge === g.mm2 ? "bg-primary text-primary-foreground" : "bg-muted hover:bg-accent"}`}
               onClick={() => setGauge(g.mm2)}
             >
@@ -271,38 +259,8 @@ export function Simulator() {
         </div>
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        <aside className="shrink-0 overflow-auto border-b border-border bg-card p-2 lg:w-60 lg:border-r lg:border-b-0" aria-label="Peças">
-          <div className="flex gap-3 lg:block lg:space-y-3">
-            {CATEGORIES.map((cat) => (
-              <section key={cat.id} className="shrink-0">
-                <h2 className="mb-1.5 px-1 text-xs font-extrabold tracking-wide whitespace-nowrap text-muted-foreground uppercase">{cat.label}</h2>
-                <div className="flex gap-1.5 lg:grid lg:grid-cols-2">
-                  {cat.types.map((t) => {
-                    const d = DEFS[t];
-                    return (
-                      <button
-                        key={t}
-                        type="button"
-                        title={d.label}
-                        aria-label={`Adicionar ${d.label}`}
-                        className="flex w-24 shrink-0 flex-col items-center gap-1 rounded-lg border border-border bg-muted p-2 text-center hover:border-primary hover:bg-accent lg:w-auto"
-                        onClick={() => addComp(t)}
-                      >
-                        <svg viewBox={`-4 -4 ${d.w + 8} ${d.h + 8}`} className="h-14 w-full" aria-hidden="true">
-                          <CompArt comp={makeComp(t, t, 0, 0, phaseVolt)} reading={null} onAction={null} />
-                        </svg>
-                        <span className="text-[11px] leading-tight font-bold">{d.short}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
-            ))}
-          </div>
-        </aside>
-
-        <main className="relative min-h-[45vh] min-w-0 flex-1">
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+        <main className="relative min-h-[40vh] min-w-0 flex-1">
           <Canvas
             comps={comps}
             wires={wires}
@@ -316,27 +274,67 @@ export function Simulator() {
             onBackground={onBackground}
             onAction={onAction}
           />
-          <p className="pointer-events-none absolute top-2 left-1/2 w-[calc(100%-1rem)] max-w-xl -translate-x-1/2 rounded-full border border-border bg-card/95 px-4 py-1.5 text-center text-xs font-bold shadow-lg sm:text-sm" data-testid="hint">
-            {hint}
-          </p>
         </main>
 
-        <aside className="max-h-[40vh] shrink-0 overflow-y-auto border-t border-border bg-card p-3 lg:max-h-none lg:w-80 lg:border-t-0 lg:border-l" aria-label="Medidas">
+        <aside className="max-h-[30vh] shrink-0 overflow-y-auto border-t border-border bg-card p-2.5 md:max-h-none md:w-56 md:border-t-0 md:border-l" aria-label="Informações">
           <Inspector
             comp={selComp}
             wire={selWire}
             sim={sim}
-            phaseVolt={phaseVolt}
             freq={FREQ}
             probeV={probeV}
             multimeter={multimeter}
             onPatchComp={patchComp}
             onPatchWire={(id, patch) => setWires((ws) => ws.map((w) => (w.id === id ? { ...w, ...patch } : w)))}
             onDelete={removeSelected}
+            onClose={() => setSelection(null)}
             onSelect={setSelection}
           />
         </aside>
       </div>
+
+      <form
+        className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border bg-card px-3 py-2"
+        aria-label="Pedir peça"
+        onSubmit={(e) => {
+          e.preventDefault();
+          addComp(askType, askSize);
+        }}
+      >
+        <span className="text-sm font-extrabold">Pedir peça:</span>
+        <select
+          aria-label="Tipo de peça"
+          className={askCls}
+          value={askCat}
+          onChange={(e) => {
+            const cat = CATEGORIES.find((c) => c.id === e.target.value);
+            const first = cat?.types[0];
+            if (!cat || !first) return;
+            setAskCat(cat.id);
+            setAskType(first);
+          }}
+        >
+          {CATEGORIES.map((c) => (
+            <option key={c.id} value={c.id}>{c.label}</option>
+          ))}
+        </select>
+        <select aria-label="Peça" className={askCls} value={askType} onChange={(e) => setAskType(e.target.value as CompType)}>
+          {(CATEGORIES.find((c) => c.id === askCat)?.types ?? []).map((t) => (
+            <option key={t} value={t}>{DEFS[t].label}</option>
+          ))}
+        </select>
+        <select aria-label="Tamanho da peça" className={askCls} value={askSize} onChange={(e) => setAskSize(Number(e.target.value))}>
+          {SIZES.map((z) => (
+            <option key={z.scale} value={z.scale}>Tamanho: {z.label}</option>
+          ))}
+        </select>
+        <svg viewBox={`-4 -4 ${DEFS[askType].w + 8} ${DEFS[askType].h + 8}`} className="h-10 w-12 shrink-0 rounded-md bg-muted p-0.5" aria-hidden="true">
+          <CompArt comp={makeComp(askType, askType, 0, 0, phaseVolt)} reading={null} onAction={null} />
+        </svg>
+        <button type="submit" className={`${btn} bg-primary px-5 text-primary-foreground hover:opacity-90`}>
+          <Check className="size-4" /> OK
+        </button>
+      </form>
     </div>
   );
 }

@@ -55,6 +55,8 @@ export interface Comp {
   volt: number;
   tripped: boolean;
   burned: boolean;
+  /** Tamanho da peça no ambiente (1 = normal). */
+  scale: number;
 }
 
 export interface TermRef {
@@ -341,6 +343,12 @@ export const CATEGORIES: { id: Category; label: string; types: CompType[] }[] = 
 
 export const VOLTS = [127, 220];
 
+export const SIZES: { scale: number; label: string }[] = [
+  { scale: 0.75, label: "Pequeno" },
+  { scale: 1, label: "Normal" },
+  { scale: 1.3, label: "Grande" },
+];
+
 export interface WireColor {
   id: string;
   label: string;
@@ -390,12 +398,13 @@ export function makeComp(type: CompType, id: string, x: number, y: number, phase
     volt: type === "chuveiro" ? 220 : phaseVolt,
     tripped: false,
     burned: false,
+    scale: 1,
   };
 }
 
 export function terminalPos(comp: Comp, term: string): Pt {
   const t = DEFS[comp.type].terminals.find((x) => x.id === term);
-  return { x: comp.x + (t?.x ?? 0), y: comp.y + (t?.y ?? 0) };
+  return { x: comp.x + (t?.x ?? 0) * comp.scale, y: comp.y + (t?.y ?? 0) * comp.scale };
 }
 
 export function wirePoints(wire: Wire, byId: Map<string, Comp>): Pt[] {

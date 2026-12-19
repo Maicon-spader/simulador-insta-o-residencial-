@@ -7,6 +7,7 @@ import {
   caption,
   colorOf,
   gaugeOf,
+  terminalPos,
   wirePoints,
   type Comp,
   type Pt,
@@ -14,6 +15,7 @@ import {
   type Wire,
 } from "@/sim/model";
 import type { SimResult } from "@/sim/solver";
+import { BACK, DOOR, QUADRO, WINDOW, routeWire } from "@/sim/room";
 import { CompArt } from "./Art";
 
 export type Selection = { kind: "comp" | "wire"; id: string } | null;
@@ -64,40 +66,94 @@ export function roundedPath(pts: Pt[], r = 16): string {
   return d;
 }
 
+const poly = (pts: Pt[]) => pts.map((q) => `${q.x},${q.y}`).join(" ");
+const mix = (a: Pt, b: Pt, t: number): Pt => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+
+/** Ponto dentro da porta: u = da esquerda para a direita, v = de cima para baixo. */
+function doorPt(u: number, v: number): Pt {
+  const [tl, tr, br, bl] = DOOR;
+  if (!tl || !tr || !br || !bl) return { x: 0, y: 0 };
+  return mix(mix(tl, tr, u), mix(bl, br, u), v);
+}
+
+function midPoint(pts: Pt[]): Pt {
+  let total = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    if (a && b) total += Math.hypot(b.x - a.x, b.y - a.y);
+  }
+  let left = total / 2;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    if (!a || !b) continue;
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (len >= left && len > 0) return mix(a, b, left / len);
+    left -= len;
+  }
+  return pts[0] ?? { x: 0, y: 0 };
+}
+
+function XMark({ at, size, text, testId }: { at: Pt; size: number; text: string; testId: string }) {
+  const d = `M${-size} ${-size} L${size} ${size} M${size} ${-size} L${-size} ${size}`;
+  return (
+    <g data-testid={testId} role="img" aria-label={`Erro: ${text}`} transform={`translate(${at.x} ${at.y})`} style={{ pointerEvents: "none" }} fill="none" strokeLinecap="round">
+      <title>{text}</title>
+      <path d={d} stroke="#fff" strokeWidth={size * 0.62} />
+      <path d={d} stroke="#e5261f" strokeWidth={size * 0.38} />
+    </g>
+  );
+}
+
 function Room() {
+  const { x1, y1, x2, y2 } = BACK;
+  const W = WORLD_W;
+  const H = WORLD_H;
+  const planks = Array.from({ length: 13 }, (_, i) => `M${x1 + (i * (x2 - x1)) / 12} ${y2} L${(i * W) / 12} ${H}`).join(" ");
+  const boards = [0.22, 0.5, 0.8]
+    .map((t) => `M${x1 * (1 - t)} ${y2 + (H - y2) * t} H${x2 + (W - x2) * t}`)
+    .join(" ");
+  const frame = [doorPt(-0.06, -0.035), doorPt(1.06, -0.035), doorPt(1.06, 1), doorPt(-0.06, 1)];
+  const panel = (v1: number, v2: number) => poly([doorPt(0.14, v1), doorPt(0.86, v1), doorPt(0.86, v2), doorPt(0.14, v2)]);
+  const knob = doorPt(0.14, 0.55);
   return (
     <g>
-      <rect x={0} y={0} width={WORLD_W} height={WORLD_H} fill="#e9e3d5" />
-      <rect x={0} y={0} width={WORLD_W} height={90} fill="#b9b2a3" />
-      <path d="M0 90 H2000" stroke="#8f887a" strokeWidth={3} />
-      <text x={1960} y={24} textAnchor="end" fontSize={15} fontWeight={700} fill="#6b6557">
-        TETO (os fios passam por cima da laje)
-      </text>
-      <rect x={0} y={975} width={WORLD_W} height={15} fill="#d3ccbc" />
-      <rect x={0} y={990} width={WORLD_W} height={110} fill="#8d6e52" />
-      <path d="M0 1026 H2000 M0 1062 H2000 M260 990 V1026 M780 990 V1026 M1340 990 V1026 M520 1026 V1062 M1080 1026 V1062 M1700 1026 V1062" stroke="#73583f" strokeWidth={2} />
-      {/* porta */}
-      <rect x={640} y={318} width={256} height={672} fill="#a9825c" stroke="#7a5b3c" strokeWidth={6} />
-      <rect x={668} y={350} width={200} height={270} rx={4} fill="none" stroke="#8a684a" strokeWidth={4} />
-      <rect x={668} y={660} width={200} height={290} rx={4} fill="none" stroke="#8a684a" strokeWidth={4} />
-      <circle cx={868} cy={640} r={11} fill="#d9b24a" stroke="#8a6c1c" strokeWidth={2} />
-      {/* alturas de referência */}
-      <path d="M910 638 H1980" stroke="#a39b88" strokeWidth={2} strokeDasharray="10 10" />
-      <text x={1975} y={628} textAnchor="end" fontSize={15} fontWeight={700} fill="#8a8270">
-        altura dos interruptores · 1,10 m
-      </text>
-      <path d="M910 894 H1980" stroke="#a39b88" strokeWidth={2} strokeDasharray="10 10" />
-      <text x={1975} y={884} textAnchor="end" fontSize={15} fontWeight={700} fill="#8a8270">
-        altura das tomadas · 0,30 m
-      </text>
+      {/* teto */}
+      <polygon points={`0,0 ${W},0 ${x2},${y1} ${x1},${y1}`} fill="#f7f4ee" />
+      {/* piso */}
+      <polygon points={`${x1},${y2} ${x2},${y2} ${W},${H} 0,${H}`} fill="#a07f5c" />
+      <path d={planks} stroke="#7d5f41" strokeWidth={2} />
+      <path d={boards} stroke="#7d5f41" strokeWidth={2} strokeOpacity={0.6} />
+      {/* paredes */}
+      <polygon points={`0,0 ${x1},${y1} ${x1},${y2} 0,${H}`} fill="#d6cebd" />
+      <polygon points={`${W},0 ${x2},${y1} ${x2},${y2} ${W},${H}`} fill="#dfd8c8" />
+      <rect x={x1} y={y1} width={x2 - x1} height={y2 - y1} fill="#ece6d8" />
+      {/* rodapés */}
+      <rect x={x1} y={y2 - 16} width={x2 - x1} height={16} fill="#f8f6f1" />
+      <polygon points={`0,${H} ${x1},${y2} ${x1},${y2 - 16} 0,${H - 26}`} fill="#eeeae2" />
+      <polygon points={`${W},${H} ${x2},${y2} ${x2},${y2 - 16} ${W},${H - 26}`} fill="#f3f0e9" />
+      {/* cantos */}
+      <path d={`M${x1} ${y1} V${y2} M${x2} ${y1} V${y2} M0 0 L${x1} ${y1} H${x2} L${W} 0`} stroke="#a59d8b" strokeWidth={3} fill="none" />
+      {/* janela */}
+      <rect x={WINDOW.x1 - 12} y={WINDOW.y1 - 12} width={WINDOW.x2 - WINDOW.x1 + 24} height={WINDOW.y2 - WINDOW.y1 + 24} rx={4} fill="#fbfaf7" stroke="#b3ab99" strokeWidth={3} />
+      <rect x={WINDOW.x1} y={WINDOW.y1} width={WINDOW.x2 - WINDOW.x1} height={WINDOW.y2 - WINDOW.y1} fill="url(#sky)" />
+      <path d={`M${WINDOW.x1} ${WINDOW.y2 - 70} q60 -50 130 -20 q70 -60 190 -10 V${WINDOW.y2} H${WINDOW.x1} Z`} fill="#7fb36a" />
+      <path d={`M${(WINDOW.x1 + WINDOW.x2) / 2} ${WINDOW.y1} V${WINDOW.y2} M${WINDOW.x1} ${(WINDOW.y1 + WINDOW.y2) / 2} H${WINDOW.x2}`} stroke="#fbfaf7" strokeWidth={10} />
+      <rect x={WINDOW.x1 - 24} y={WINDOW.y2 + 12} width={WINDOW.x2 - WINDOW.x1 + 48} height={14} rx={3} fill="#fbfaf7" stroke="#b3ab99" strokeWidth={2} />
+      {/* porta na parede direita */}
+      <polygon points={poly(frame)} fill="#f8f6f1" stroke="#b3ab99" strokeWidth={2} />
+      <polygon points={poly(DOOR)} fill="#a9825c" stroke="#7a5b3c" strokeWidth={4} />
+      <polygon points={panel(0.07, 0.46)} fill="none" stroke="#8a684a" strokeWidth={4} />
+      <polygon points={panel(0.54, 0.93)} fill="none" stroke="#8a684a" strokeWidth={4} />
+      <circle cx={knob.x} cy={knob.y} r={11} fill="#d9b24a" stroke="#8a6c1c" strokeWidth={2} />
       {/* quadro de distribuição */}
-      <rect x={34} y={104} width={552} height={612} rx={14} fill="#aab0b8" />
-      <rect x={40} y={110} width={540} height={600} rx={10} fill="#dde0e4" stroke="#8f959c" strokeWidth={2} />
-      <text x={310} y={135} textAnchor="middle" fontSize={15} fontWeight={800} fill="#59606a" letterSpacing={2}>
+      <rect x={QUADRO.x1 - 6} y={QUADRO.y1 - 6} width={QUADRO.x2 - QUADRO.x1 + 12} height={QUADRO.y2 - QUADRO.y1 + 12} rx={14} fill="#aab0b8" />
+      <rect x={QUADRO.x1} y={QUADRO.y1} width={QUADRO.x2 - QUADRO.x1} height={QUADRO.y2 - QUADRO.y1} rx={10} fill="#dde0e4" stroke="#8f959c" strokeWidth={2} />
+      <text x={(QUADRO.x1 + QUADRO.x2) / 2} y={QUADRO.y1 + 20} textAnchor="middle" fontSize={13} fontWeight={800} fill="#59606a" letterSpacing={2}>
         QUADRO DE DISTRIBUIÇÃO
       </text>
-      <rect x={60} y={385} width={500} height={20} rx={3} fill="#b9bec5" stroke="#9aa0a8" strokeWidth={1} />
-      <rect x={60} y={565} width={500} height={20} rx={3} fill="#b9bec5" stroke="#9aa0a8" strokeWidth={1} />
+      <rect x={QUADRO.x1 + 20} y={QUADRO.y1 + 255} width={QUADRO.x2 - QUADRO.x1 - 40} height={20} rx={3} fill="#b9bec5" stroke="#9aa0a8" strokeWidth={1} />
     </g>
   );
 }
@@ -221,7 +277,7 @@ export function Canvas(p: Props) {
       const c = byId.get(g.id);
       if (!c) return;
       const d = DEFS[c.type];
-      p.onMove(g.id, clamp(snap(w.x - g.dx), 0, WORLD_W - d.w), clamp(snap(w.y - g.dy), 0, WORLD_H - d.h));
+      p.onMove(g.id, clamp(snap(w.x - g.dx), 0, WORLD_W - d.w * c.scale), clamp(snap(w.y - g.dy), 0, WORLD_H - d.h * c.scale));
     }
   };
 
@@ -240,14 +296,27 @@ export function Canvas(p: Props) {
   const pendingPts = useMemo(() => {
     if (!p.pending) return null;
     const c = byId.get(p.pending.from.comp);
-    const t = c ? DEFS[c.type].terminals.find((x) => x.id === p.pending?.from.term) : undefined;
-    if (!c || !t) return null;
-    return [{ x: c.x + t.x, y: c.y + t.y }, ...p.pending.points, ...(cursor ? [cursor] : [])];
+    if (!c) return null;
+    return routeWire([terminalPos(c, p.pending.from.term), ...p.pending.points, ...(cursor ? [cursor] : [])]);
   }, [p.pending, cursor, byId]);
 
   const warnWires = useMemo(
     () => new Set(p.sim.warnings.filter((w) => w.level === "erro" && w.wireId).map((w) => w.wireId)),
     [p.sim.warnings],
+  );
+
+  const marks = useMemo(() => {
+    const comp = new Map<string, string>();
+    const wire = new Map<string, string>();
+    for (const w of p.sim.warnings) {
+      if (w.compId && !comp.has(w.compId)) comp.set(w.compId, w.text);
+      if (w.wireId && !wire.has(w.wireId)) wire.set(w.wireId, w.text);
+    }
+    return { comp, wire };
+  }, [p.sim.warnings]);
+  const routed = useMemo(
+    () => new Map(p.wires.map((w) => [w.id, routeWire(wirePoints(w, byId))])),
+    [p.wires, byId],
   );
 
   return (
@@ -264,6 +333,10 @@ export function Canvas(p: Props) {
         onContextMenu={(e) => e.preventDefault()}
       >
         <defs>
+          <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#7ec3f2" />
+            <stop offset="1" stopColor="#d8eefb" />
+          </linearGradient>
           <radialGradient id="glow-inc">
             <stop offset="0" stopColor="#ffd27a" stopOpacity={0.95} />
             <stop offset="0.45" stopColor="#ffb648" stopOpacity={0.45} />
@@ -287,7 +360,7 @@ export function Canvas(p: Props) {
             const d = DEFS[c.type];
             const sel = p.selection?.kind === "comp" && p.selection.id === c.id;
             return (
-              <g key={c.id} data-comp={c.id} data-testid={`comp-${c.id}`} transform={`translate(${c.x} ${c.y})`} style={{ cursor: "move" }}>
+              <g key={c.id} data-comp={c.id} data-testid={`comp-${c.id}`} transform={`translate(${c.x} ${c.y}) scale(${c.scale})`} style={{ cursor: "move" }}>
                 {sel && (
                   <rect x={-8} y={-8} width={d.w + 16} height={d.h + 16} rx={12} fill="none" stroke="#ffb400" strokeWidth={4} strokeDasharray="10 6" />
                 )}
@@ -300,7 +373,7 @@ export function Canvas(p: Props) {
           })}
 
           {p.wires.map((w) => {
-            const pts = wirePoints(w, byId);
+            const pts = routed.get(w.id) ?? [];
             if (pts.length < 2) return null;
             const d = roundedPath(pts);
             const col = colorOf(w.color);
@@ -348,7 +421,7 @@ export function Canvas(p: Props) {
                   data-testid={`term-${c.id}-${t.id}`}
                   role="button"
                   aria-label={`Terminal ${t.label || t.id} de ${d.label}`}
-                  transform={`translate(${c.x + t.x} ${c.y + t.y})`}
+                  transform={`translate(${c.x + t.x * c.scale} ${c.y + t.y * c.scale})`}
                   style={{ cursor: "crosshair" }}
                   onClick={() => p.onTerminal({ comp: c.id, term: t.id })}
                 >
@@ -367,6 +440,19 @@ export function Canvas(p: Props) {
                 </g>
               );
             });
+          })}
+
+          {p.comps.map((c) => {
+            const text = marks.comp.get(c.id);
+            const d = DEFS[c.type];
+            if (!text) return null;
+            return <XMark key={c.id} testId={`x-${c.id}`} text={text} size={Math.min(d.w, d.h) * c.scale * 0.3} at={{ x: c.x + (d.w * c.scale) / 2, y: c.y + (d.h * c.scale) / 2 }} />;
+          })}
+          {p.wires.map((w) => {
+            const text = marks.wire.get(w.id);
+            const pts = routed.get(w.id) ?? [];
+            if (!text || pts.length < 2) return null;
+            return <XMark key={w.id} testId={`x-${w.id}`} text={text} size={18} at={midPoint(pts)} />;
           })}
         </g>
       </svg>
