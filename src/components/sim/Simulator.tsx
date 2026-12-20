@@ -20,6 +20,7 @@ import { simulate, voltageBetween } from "@/sim/solver";
 import { CompArt } from "./Art";
 import { Canvas, type Selection } from "./Canvas";
 import { Inspector, fmt } from "./Inspector";
+import { SavePdf } from "./SavePdf";
 
 const FREQ = 60;
 
@@ -268,7 +269,7 @@ export function Simulator() {
           </button>
         </div>
 
-        <div className="ml-auto flex gap-2">
+        <div className="ml-auto flex flex-wrap gap-2">
           <button
             type="button"
             title="Desfazer a última ação (Ctrl+Z)"
@@ -284,6 +285,11 @@ export function Simulator() {
           <button type="button" className={`${btn} border border-border hover:bg-accent`} onClick={() => load(true)}>
             <Trash2 className="size-4" /> Limpar
           </button>
+          <SavePdf
+            className={`${btn} border border-border hover:bg-accent`}
+            network={`Rede ${phaseVolt === 127 ? "127 V / 220 V" : "220 V / 380 V"} · ${FREQ} Hz`}
+            onOpen={() => { setSelection(null); setPending(null); }}
+          />
         </div>
       </header>
 

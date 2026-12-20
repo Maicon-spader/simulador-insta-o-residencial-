@@ -324,6 +324,7 @@ export function Canvas(p: Props) {
       <svg
         className="h-full w-full"
         role="application"
+        data-project-drawing="true"
         aria-label="Área de montagem do circuito"
         style={{ cursor: p.pending ? "crosshair" : "grab", opacity: ready ? 1 : 0 }}
         onPointerDown={onDown}
