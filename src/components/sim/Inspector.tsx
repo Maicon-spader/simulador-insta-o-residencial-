@@ -32,7 +32,7 @@ function Meter(props: { label: string; value: string; unit: string; hint: string
 
 function Meters({ v, i, p, freq }: { v: number; i: number; p: number | null; freq: number }) {
   return (
-    <div className="grid grid-cols-2 gap-1.5">
+    <div className="grid grid-cols-2 gap-1.5 md:grid-cols-1">
       <Meter label="Tensão" value={fmt(v, 1)} unit="V" hint={TERMS.tensao} testId="m-tensao" />
       <Meter label="Corrente" value={fmt(i, i < 1 ? 3 : 2)} unit="A" hint={TERMS.corrente} testId="m-corrente" />
       {p !== null && <Meter label="Potência" value={fmt(p, 0)} unit="W" hint={TERMS.potencia} testId="m-potencia" />}
@@ -187,7 +187,7 @@ export function Inspector(p: Props) {
             A cor mostra a função do fio: {colorOf(wire.color).label.toLowerCase()} é usado para {colorOf(wire.color).use}.
           </p>
         </div>
-        <div className="grid grid-cols-2 gap-1.5">
+        <div className="grid grid-cols-2 gap-1.5 md:grid-cols-1">
           <Meter label="Corrente" value={fmt(i, i < 1 ? 3 : 2)} unit="A" hint={TERMS.corrente} testId="m-corrente" />
           <Meter label="Frequência" value={fmt(p.freq, 0)} unit="Hz" hint={TERMS.frequencia} testId="m-frequencia" />
         </div>

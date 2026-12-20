@@ -347,7 +347,7 @@ export function Simulator() {
           />
         </main>
 
-        <aside className="max-h-[30vh] shrink-0 overflow-y-auto border-t border-border bg-card p-2.5 md:max-h-none md:w-56 md:border-t-0 md:border-l" aria-label="Informações">
+        <aside className="max-h-[30vh] shrink-0 overflow-y-auto border-t border-border bg-card p-2.5 md:max-h-none md:w-40 md:border-t-0 md:border-l" aria-label="Informações">
           <Inspector
             comp={selComp}
             wire={selWire}
