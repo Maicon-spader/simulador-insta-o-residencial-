@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, Gauge, MousePointer2, RotateCcw, Trash2, Zap } from "lucide-react";
+import { Check, Gauge, MousePointer2, RotateCcw, Trash2, Undo2, Zap } from "lucide-react";
 import { toast } from "sonner";
 import {
   CATEGORIES,
@@ -55,6 +55,24 @@ export function Simulator() {
   const seq = useRef(1);
   const newId = (p: string) => `${p}${Date.now().toString(36)}${seq.current++}`;
 
+  // Desfazer: guarda como o projeto estava antes de cada ação do usuário.
+  const [past, setPast] = useState<{ comps: Comp[]; wires: Wire[]; phaseVolt: number }[]>([]);
+  const now = useRef({ comps, wires, phaseVolt });
+  now.current = { comps, wires, phaseVolt };
+  const lastRec = useRef({ key: "", at: 0 });
+  /** Ações repetidas em sequência (arrastar, ajustar um valor) contam como uma só. */
+  const record = useCallback((key = "") => {
+    const t = Date.now();
+    const l = lastRec.current;
+    if (key && l.key === key && t - l.at < 800) {
+      l.at = t;
+      return;
+    }
+    lastRec.current = { key, at: t };
+    const snap = now.current;
+    setPast((p) => [...p.slice(-59), snap]);
+  }, []);
+
   const sim = useMemo(() => simulate({ comps, wires, phaseVolt }), [comps, wires, phaseVolt]);
 
   useEffect(() => {
@@ -83,6 +101,7 @@ export function Simulator() {
 
   const addComp = (type: CompType, scale: number) => {
     const id = newId("c");
+    record();
     setComps((cs) => {
       const pt = freeSpot(type, scale, cs);
       return [...cs, { ...makeComp(type, id, pt.x, pt.y, phaseVolt), scale }];
@@ -91,10 +110,19 @@ export function Simulator() {
   };
 
   const patchComp = useCallback((id: string, patch: Partial<Comp>) => {
+    record(`patch:${id}`);
     setComps((cs) => cs.map((c) => (c.id === id ? { ...c, ...patch } : c)));
-  }, []);
+  }, [record]);
+
+  const moveComp = (id: string, x: number, y: number) => {
+    const c = comps.find((k) => k.id === id);
+    if (!c || (c.x === x && c.y === y)) return;
+    record(`move:${id}`);
+    setComps((cs) => cs.map((k) => (k.id === id ? { ...k, x, y } : k)));
+  };
 
   const onAction = (id: string, action: string) => {
+    record();
     setComps((cs) =>
       cs.map((c) => {
         if (c.id !== id) return c;
@@ -123,6 +151,7 @@ export function Simulator() {
       return;
     }
     const id = newId("w");
+    record();
     setWires((ws) => [...ws, { id, from: pending.from, to: ref, color, gauge, points: pending.points }]);
     setPending(null);
     setSelection({ kind: "wire", id });
@@ -135,35 +164,62 @@ export function Simulator() {
 
   const removeSelected = useCallback(() => {
     if (!selection) return;
-    if (selection.kind === "wire") setWires((ws) => ws.filter((w) => w.id !== selection.id));
-    else {
+    if (selection.kind === "wire") {
+      record();
+      setWires((ws) => ws.filter((w) => w.id !== selection.id));
+    } else {
       const c = comps.find((x) => x.id === selection.id);
       if (!c || c.type === "fonte") return;
+      record();
       setComps((cs) => cs.filter((x) => x.id !== selection.id));
       setWires((ws) => ws.filter((w) => w.from.comp !== selection.id && w.to.comp !== selection.id));
       setProbes((ps) => ps.filter((q) => q.comp !== selection.id));
     }
     setSelection(null);
-  }, [selection, comps]);
+  }, [selection, comps, record]);
+
+  const undo = useCallback(() => {
+    if (pending) {
+      setPending(pending.points.length > 0 ? { ...pending, points: pending.points.slice(0, -1) } : null);
+      return;
+    }
+    const prev = past[past.length - 1];
+    if (!prev) return;
+    lastRec.current = { key: "", at: 0 };
+    setPast(past.slice(0, -1));
+    setComps(prev.comps);
+    setWires(prev.wires);
+    setPhaseVolt(prev.phaseVolt);
+    setSelection(null);
+    setProbes([]);
+  }, [pending, past]);
+  const canUndo = pending !== null || past.length > 0;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
       if (e.key === "Escape") setPending(null);
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        undo();
+        return;
+      }
       if (e.key === "Delete" || e.key === "Backspace") removeSelected();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [removeSelected]);
+  }, [removeSelected, undo]);
 
   const changeVolt = (v: number) => {
+    record();
     setComps((cs) => cs.map((c) => (c.volt === phaseVolt && c.type !== "chuveiro" ? { ...c, volt: v } : c)));
     setPhaseVolt(v);
   };
 
   const load = (empty: boolean) => {
     const ex = exampleCircuit(phaseVolt);
+    record();
     setComps(empty ? START(phaseVolt) : ex.comps);
     setWires(empty ? [] : ex.wires);
     setSelection(null);
@@ -213,6 +269,15 @@ export function Simulator() {
         </div>
 
         <div className="ml-auto flex gap-2">
+          <button
+            type="button"
+            title="Desfazer a última ação (Ctrl+Z)"
+            disabled={!canUndo}
+            className={`${btn} border border-border hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent`}
+            onClick={undo}
+          >
+            <Undo2 className="size-4" /> Desfazer
+          </button>
           <button type="button" className={`${btn} border border-border hover:bg-accent`} onClick={() => load(false)}>
             <RotateCcw className="size-4" /> Exemplo
           </button>
@@ -269,7 +334,7 @@ export function Simulator() {
             pending={pending ? { ...pending, color, gauge } : null}
             probes={probes}
             onSelect={setSelection}
-            onMove={(id, x, y) => patchComp(id, { x, y })}
+            onMove={moveComp}
             onTerminal={onTerminal}
             onBackground={onBackground}
             onAction={onAction}
@@ -285,7 +350,7 @@ export function Simulator() {
             probeV={probeV}
             multimeter={multimeter}
             onPatchComp={patchComp}
-            onPatchWire={(id, patch) => setWires((ws) => ws.map((w) => (w.id === id ? { ...w, ...patch } : w)))}
+            onPatchWire={(id, patch) => { record(`wire:${id}`); setWires((ws) => ws.map((w) => (w.id === id ? { ...w, ...patch } : w))); }}
             onDelete={removeSelected}
             onClose={() => setSelection(null)}
             onSelect={setSelection}
