@@ -9,9 +9,9 @@ export interface Rect {
 }
 
 /** Parede do fundo. */
-export const BACK: Rect = { x1: 520, y1: 130, x2: 1480, y2: 900 };
-export const WINDOW: Rect = { x1: 1090, y1: 260, x2: 1410, y2: 560 };
-export const QUADRO: Rect = { x1: 545, y1: 165, x2: 1005, y2: 565 };
+export const BACK: Rect = { x1: 520, y1: 200, x2: 1480, y2: 900 };
+export const WINDOW: Rect = { x1: 1090, y1: 310, x2: 1410, y2: 610 };
+export const QUADRO: Rect = { x1: 545, y1: 225, x2: 1005, y2: 625 };
 
 /** Borda de cima e de baixo da parede direita na posição x. */
 export function rightWall(x: number): { top: number; bottom: number } {

@@ -114,6 +114,9 @@ function Room() {
   const boards = [0.22, 0.5, 0.8]
     .map((t) => `M${x1 * (1 - t)} ${y2 + (H - y2) * t} H${x2 + (W - x2) * t}`)
     .join(" ");
+  const beams = [0.3, 0.62]
+    .map((t) => `M${x1 * t} ${y1 * t} H${W - (W - x2) * t}`)
+    .join(" ");
   const frame = [doorPt(-0.06, -0.035), doorPt(1.06, -0.035), doorPt(1.06, 1), doorPt(-0.06, 1)];
   const panel = (v1: number, v2: number) => poly([doorPt(0.14, v1), doorPt(0.86, v1), doorPt(0.86, v2), doorPt(0.14, v2)]);
   const knob = doorPt(0.14, 0.55);
@@ -121,6 +124,7 @@ function Room() {
     <g>
       {/* teto */}
       <polygon points={`0,0 ${W},0 ${x2},${y1} ${x1},${y1}`} fill="#f7f4ee" />
+      <path d={beams} stroke="#d9d3c5" strokeWidth={2} />
       {/* piso */}
       <polygon points={`${x1},${y2} ${x2},${y2} ${W},${H} 0,${H}`} fill="#a07f5c" />
       <path d={planks} stroke="#7d5f41" strokeWidth={2} />
