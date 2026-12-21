@@ -108,6 +108,16 @@ export function Inspector(p: Props) {
           </div>
         )}
         <Meters v={r.v} i={r.i} p={isLoad ? r.p : null} freq={p.freq} />
+        {comp.type === "sensor" && (
+          <button
+            type="button"
+            aria-pressed={comp.on}
+            className={`w-full rounded-md border px-2 py-1.5 text-xs font-bold ${comp.on ? "border-primary bg-primary text-primary-foreground" : "border-input bg-background hover:bg-accent"}`}
+            onClick={() => p.onPatchComp(comp.id, { on: !comp.on })}
+          >
+            {comp.on ? "Tem alguém passando" : "Ninguém por perto"}
+          </button>
+        )}
         {comp.type === "dr" && (
           <p className="text-xs text-muted-foreground">
             Corrente que “escapou”: <span className="font-mono font-bold text-meter">{fmt(r.residual * 1000, 1)} mA</span> (desarma acima de 30 mA)

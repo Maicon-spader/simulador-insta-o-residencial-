@@ -126,6 +126,33 @@ describe("simulador de circuitos", () => {
     expect(r.warnings.some((x) => x.level === "erro" && x.wireId !== null)).toBe(true);
   });
 
+  describe("sensor de presença", () => {
+    const wiring = [w("s:F1", "p:F"), w("p:N", "s:N", 2.5, "azul"), w("p:R", "l:A"), w("l:B", "s:N", 2.5, "azul")];
+    const lampI = (on: boolean, phaseVolt: number, volt: number, wires = wiring) =>
+      run([c("fonte", "s"), c("sensor", "p", { on, volt }), c("lamp_led", "l", { volt })], wires, phaseVolt);
+
+    it("acende a lâmpada só quando há alguém, em 127 V e em 220 V", () => {
+      expect(lampI(false, 127, 127).comps["l"]?.i).toBeLessThan(1e-4);
+      expect(lampI(true, 127, 127).comps["l"]?.p).toBeCloseTo(9, 0);
+      expect(lampI(false, 220, 220).comps["l"]?.i).toBeLessThan(1e-4);
+      const r = lampI(true, 220, 220);
+      expect(r.comps["l"]?.p).toBeCloseTo(9, 0);
+      expect(r.comps["p"]?.v).toBeCloseTo(220, 0);
+      expect(r.warnings).toEqual([]);
+    });
+
+    it("sem neutro o sensor não funciona e avisa", () => {
+      const r = lampI(true, 127, 127, wiring.filter((x) => x.id !== "p:N-s:N"));
+      expect(r.comps["l"]?.i).toBeLessThan(1e-4);
+      expect(r.warnings.some((x) => x.compId === "p" && x.text.includes("neutro"))).toBe(true);
+    });
+
+    it("sensor de 127 V em rede de 220 V é marcado como erro", () => {
+      const r = run([c("fonte", "s"), c("sensor", "p", { volt: 127 })], [w("s:F1", "p:F"), w("p:N", "s:N", 2.5, "azul")], 220);
+      expect(r.warnings.some((x) => x.compId === "p" && x.level === "erro")).toBe(true);
+    });
+  });
+
   it("avisa sobre cor errada no neutro", () => {
     const r = run([c("fonte", "s"), c("lamp_inc", "l")], [w("s:F1", "l:A"), w("l:B", "s:N", 1.5, "preto")]);
     expect(r.warnings.some((x) => x.text.includes("azul-claro"))).toBe(true);

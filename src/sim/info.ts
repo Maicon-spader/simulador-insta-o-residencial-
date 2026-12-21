@@ -21,6 +21,8 @@ export const INFO: Record<CompType, string> = {
     "Use dois destes para ligar e desligar a mesma lâmpada de dois lugares (como no começo e no fim de um corredor).",
   int_inter:
     "Vai no meio de dois interruptores paralelos para comandar a mesma lâmpada de três ou mais lugares.",
+  sensor:
+    "Acende a lâmpada sozinho quando alguém passa na frente dele e apaga quando a pessoa vai embora. Precisa de fase (F) e neutro (N) para funcionar; o parafuso R leva a energia até a lâmpada.",
   tomada:
     "Onde ligamos os aparelhos. Tem três furos: fase, neutro e terra. Escolha um aparelho para ver quanta corrente ele puxa.",
   chuveiro:

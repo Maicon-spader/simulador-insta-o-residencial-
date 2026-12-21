@@ -268,6 +268,26 @@ export function CompArt({ comp, reading, onAction }: { comp: Comp; reading: Comp
           <path d="M63 54 l10 16 M73 54 l-10 16" stroke="#9a9b94" strokeWidth={1.8} strokeLinecap="round" />
         </Plate>
       );
+    case "sensor": {
+      const working = (reading?.v ?? 0) >= comp.volt * 0.5;
+      return (
+        <Plate>
+          {comp.on && <circle cx={42} cy={54} r={34} fill="#ff5a4d" opacity={0.18} />}
+          <circle cx={42} cy={54} r={22} fill="#eeeee8" stroke="#aeb0a8" strokeWidth={1.4} />
+          <path d="M22 54 A20 20 0 0 1 62 54 Z" fill="#ffffff" stroke="#c9cac2" strokeWidth={1} />
+          <path d="M28 54 V42 M35 54 V37 M42 54 V35 M49 54 V37 M56 54 V42 M24 47 H60" stroke="#d6d7cf" strokeWidth={1} />
+          <circle cx={42} cy={64} r={3.2} fill={!working ? "#9a9b94" : comp.on ? "#e23b2e" : "#2ea44f"} />
+          <Tog label="Pessoa passando na frente do sensor" action="toggle" onAction={onAction}>
+            <rect x={14} y={82} width={56} height={22} rx={11} fill={comp.on ? "#2f7fe0" : "#ecece6"} stroke={comp.on ? "#1c5fb5" : "#aeb0a8"} strokeWidth={1.2} />
+            <g fill={comp.on ? "#ffffff" : "#8b8c85"} stroke={comp.on ? "#ffffff" : "#8b8c85"}>
+              <circle cx={30} cy={88} r={2.6} stroke="none" />
+              <path d="M30 91 V97 M30 93 L26 96 M30 93 L34 95 M30 97 L27 102 M30 97 L33 102" fill="none" strokeWidth={1.8} strokeLinecap="round" />
+              <path d="M42 89 q5 4 0 8 M48 87 q8 6 0 12 M54 85 q11 8 0 16" fill="none" strokeWidth={1.5} strokeLinecap="round" opacity={comp.on ? 1 : 0.45} />
+            </g>
+          </Tog>
+        </Plate>
+      );
+    }
     case "tomada": {
       const r = comp.rating >= 20 ? 4.6 : 3.6;
       return (

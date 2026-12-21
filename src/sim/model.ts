@@ -15,6 +15,7 @@ export type CompType =
   | "int_duplo"
   | "int_paralelo"
   | "int_inter"
+  | "sensor"
   | "tomada"
   | "chuveiro";
 
@@ -300,6 +301,22 @@ export const DEFS: Record<CompType, CompDef> = {
     ...none,
     init: { rating: 0, power: 0, on: false },
   },
+  sensor: {
+    label: "Sensor de presença",
+    short: "Sensor",
+    category: "comando",
+    w: 84,
+    h: 124,
+    terminals: [
+      { id: "F", label: "F", x: 20, y: 12 },
+      { id: "N", label: "N", x: 64, y: 12 },
+      { id: "R", label: "R", x: 42, y: 112 },
+    ],
+    ratings: [],
+    powers: [],
+    hasVolt: true,
+    init: { rating: 0, power: 0, on: false },
+  },
   tomada: {
     label: "Tomada 2P+T",
     short: "Tomada",
@@ -337,7 +354,7 @@ export const DEFS: Record<CompType, CompDef> = {
 export const CATEGORIES: { id: Category; label: string; types: CompType[] }[] = [
   { id: "quadro", label: "Quadro de distribuição", types: ["disj1", "disj2", "dr", "dps", "barra_n", "barra_pe"] },
   { id: "iluminacao", label: "Lâmpadas", types: ["lamp_inc", "lamp_hal", "lamp_led"] },
-  { id: "comando", label: "Interruptores", types: ["int_simples", "int_duplo", "int_paralelo", "int_inter"] },
+  { id: "comando", label: "Interruptores e sensores", types: ["int_simples", "int_duplo", "int_paralelo", "int_inter", "sensor"] },
   { id: "tomadas", label: "Tomadas e cargas", types: ["tomada", "chuveiro"] },
 ];
 
@@ -440,6 +457,7 @@ export function caption(c: Comp): string {
     const ap = APPLIANCES.find((a) => a.power === c.power);
     return `Tomada ${c.rating} A${c.power > 0 && ap ? ` · ${ap.label}` : ""}`;
   }
+  if (c.type === "sensor") return `Sensor de presença · ${c.volt} V`;
   if (c.type === "chuveiro") return `Chuveiro · ${c.power} W · ${c.volt} V`;
   return d.short;
 }

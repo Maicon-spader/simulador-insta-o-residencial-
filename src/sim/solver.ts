@@ -69,6 +69,8 @@ export interface SimInput {
 
 const RS = 0.02; // impedância da rede (Ω)
 const RC = 0.002; // resistência de contato (Ω)
+/** Consumo do sensor de presença em espera (W). */
+const SENSOR_W = 1;
 const LEAK = 1e-9; // condutância de fuga numérica (S)
 const RHO = 0.0172; // resistividade do cobre (Ω·mm²/m)
 export const DR_SENS = 0.03; // 30 mA
@@ -90,7 +92,7 @@ interface Net {
   fixed: Map<number, Complex>;
 }
 
-function build(comps: Comp[], wires: Wire[], phaseVolt: number, byId: Map<string, Comp>): Net {
+function build(comps: Comp[], wires: Wire[], phaseVolt: number, byId: Map<string, Comp>, unpowered: Set<string>): Net {
   const idx = new Map<string, number>();
   const node = (k: string) => {
     let i = idx.get(k);
@@ -165,6 +167,11 @@ function build(comps: Comp[], wires: Wire[], phaseVolt: number, byId: Map<string
       case "int_inter":
         add(t("A1"), t(c.pos === 0 ? "B1" : "B2"), RC, c.id, "p0");
         add(t("A2"), t(c.pos === 0 ? "B2" : "B1"), RC, c.id, "p1");
+        break;
+      case "sensor":
+        // Eletrônica do sensor entre fase e neutro; o relé só fecha com presença e com o sensor alimentado.
+        add(t("F"), t("N"), (c.volt * c.volt) / SENSOR_W, c.id, "load");
+        if (c.on && !unpowered.has(c.id)) add(t("F"), t("R"), RC, c.id, "p0");
         break;
       case "tomada":
         if (c.power > 0) add(t("F"), t("N"), (c.volt * c.volt) / c.power, c.id, "load");
@@ -261,7 +268,8 @@ export function simulate(input: SimInput): SimResult {
   const byId = new Map(comps.map((c) => [c.id, c]));
   const events: SimEvent[] = [];
 
-  let net = build(comps, input.wires, input.phaseVolt, byId);
+  const unpowered = new Set<string>();
+  let net = build(comps, input.wires, input.phaseVolt, byId, unpowered);
   let V = solve(net);
   let cur = new Map<string, Complex>();
 
@@ -271,7 +279,7 @@ export function simulate(input: SimInput): SimResult {
   };
   const I = (ref: string, tag: string) => cur.get(`${ref}|${tag}`) ?? ZERO;
   const compute = () => {
-    net = build(comps, input.wires, input.phaseVolt, byId);
+    net = build(comps, input.wires, input.phaseVolt, byId, unpowered);
     V = solve(net);
     cur = new Map();
     for (const e of net.els) {
@@ -285,12 +293,20 @@ export function simulate(input: SimInput): SimResult {
     return Math.hypot(a.re + b.re, a.im + b.im);
   };
   const loadV = (c: Comp) => {
-    const [a, b] = c.type === "tomada" ? ["F", "N"] : ["A", "B"];
+    const [a, b] = c.type === "tomada" || c.type === "sensor" ? ["F", "N"] : ["A", "B"];
     return mag(sub(volt(`${c.id}:${a}`), volt(`${c.id}:${b}`)));
   };
 
   for (let iter = 0; iter < 40; iter++) {
     compute();
+    // Sensor sem fase e neutro não tem energia para fechar o relé.
+    let lost = false;
+    for (const c of comps) {
+      if (c.type !== "sensor" || unpowered.has(c.id) || loadV(c) >= c.volt * 0.5) continue;
+      unpowered.add(c.id);
+      lost = true;
+    }
+    if (lost) continue;
     let best: { c: Comp; ratio: number; kind: SimEvent["kind"]; value: number } | null = null;
     for (const c of comps) {
       if (!c.on) continue;
@@ -352,6 +368,9 @@ export function simulate(input: SimInput): SimResult {
       r.residual = residual(c);
     } else if (c.type === "dps") {
       r.v = mag(sub(tv("L"), tv("PE")));
+    } else if (c.type === "sensor") {
+      r.v = loadV(c);
+      r.i = mag(I(c.id, "p0"));
     } else if (isSwitch(c.type)) {
       r.i = Math.max(mag(I(c.id, "p0")), mag(I(c.id, "p1")));
       r.v = mag(tv(DEFS[c.type].terminals[0]?.id ?? "A"));
@@ -456,6 +475,13 @@ export function simulate(input: SimInput): SimResult {
     }
     if ((c.type === "tomada" || c.type === "chuveiro") && c.power > 0 && r.v > c.volt * 1.15)
       warn("erro", `Tensão de ${n1(r.v)} V acima da nominal do aparelho (${c.volt} V).`, c.id, null);
+    if (c.type === "sensor") {
+      const wired = d.terminals.some((t) => attached(c.id, t.id).length > 0);
+      if (r.v > c.volt * 1.15)
+        warn("erro", `Sensor de ${c.volt} V ligado em ${n1(r.v)} V: a tensão é alta demais para ele.`, c.id, null);
+      else if (wired && fonte?.on && unpowered.has(c.id))
+        warn("aviso", "O sensor precisa de fase (F) e neutro (N) ligados para funcionar.", c.id, null);
+    }
     if (c.type === "chuveiro" && r.v > 10 && peRoot !== null && find(`${c.id}:PE`) !== peRoot)
       warn("aviso", "Chuveiro sem condutor de proteção (terra) ligado.", c.id, null);
     if (c.type === "dps" && r.v < 10 && attached(c.id, "L").length > 0)
