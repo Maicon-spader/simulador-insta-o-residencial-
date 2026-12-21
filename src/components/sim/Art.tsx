@@ -288,6 +288,35 @@ export function CompArt({ comp, reading, onAction }: { comp: Comp; reading: Comp
         </Plate>
       );
     }
+    case "rele_foto": {
+      const working = (reading?.v ?? 0) >= comp.volt * 0.5;
+      return (
+        <g>
+          <rect x={0} y={0} width={84} height={124} rx={9} fill={comp.on ? "#1d2740" : "#bfe3fb"} stroke="#8f959c" strokeWidth={1.5} />
+          <Tog label="Dia ou noite no relé fotoelétrico" action="toggle" onAction={onAction}>
+            <rect x={6} y={6} width={72} height={26} rx={13} fill={comp.on ? "#0f1629" : "#ffffff"} fillOpacity={0.85} stroke={comp.on ? "#4a5a85" : "#8fc4ea"} strokeWidth={1.2} />
+            {comp.on ? (
+              <g>
+                <path d="M30 11 a8.5 8.5 0 1 0 8 12 a7 7 0 0 1 -8 -12 Z" fill="#f4e7a1" />
+                <path d="M52 13 v4 M50 15 h4 M62 21 v4 M60 23 h4" stroke="#f4e7a1" strokeWidth={1.4} strokeLinecap="round" />
+              </g>
+            ) : (
+              <g>
+                <circle cx={42} cy={19} r={5.5} fill="#f5b301" />
+                <path d="M42 9 v2.5 M42 26.5 v2.5 M32 19 h2.5 M49.5 19 h2.5 M35 12 l1.8 1.8 M47.2 24.2 l1.8 1.8 M49 12 l-1.8 1.8 M36.8 24.2 l-1.8 1.8" stroke="#f5b301" strokeWidth={1.6} strokeLinecap="round" />
+              </g>
+            )}
+          </Tog>
+          <path d="M24 40 H60 L64 82 H20 Z" fill="#6f7780" stroke="#4b5158" strokeWidth={1.5} />
+          <rect x={18} y={80} width={48} height={7} rx={2} fill="#4b5158" />
+          <rect x={6} y={90} width={72} height={30} rx={6} fill="#f3f3ee" stroke="#a9aaa3" strokeWidth={1.2} />
+          <path d="M28 40 A14 7 0 0 1 56 40 Z" fill="#8d959e" stroke="#4b5158" strokeWidth={1.2} />
+          <rect x={31} y={47} width={22} height={16} rx={3} fill="#e8f4fb" stroke="#4b5158" strokeWidth={1.2} />
+          <path d="M34 51 h16 M34 55 h16 M34 59 h16" stroke="#9fb3c0" strokeWidth={1} />
+          <circle cx={42} cy={72} r={3.2} fill={!working ? "#3a3f45" : comp.on ? "#e23b2e" : "#2ea44f"} />
+        </g>
+      );
+    }
     case "tomada": {
       const r = comp.rating >= 20 ? 4.6 : 3.6;
       return (

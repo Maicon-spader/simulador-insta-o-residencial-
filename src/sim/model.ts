@@ -16,6 +16,7 @@ export type CompType =
   | "int_paralelo"
   | "int_inter"
   | "sensor"
+  | "rele_foto"
   | "tomada"
   | "chuveiro";
 
@@ -317,6 +318,22 @@ export const DEFS: Record<CompType, CompDef> = {
     hasVolt: true,
     init: { rating: 0, power: 0, on: false },
   },
+  rele_foto: {
+    label: "Relé fotoelétrico",
+    short: "Relé fotoelétrico",
+    category: "comando",
+    w: 84,
+    h: 124,
+    terminals: [
+      { id: "F", label: "F", x: 20, y: 112 },
+      { id: "N", label: "N", x: 64, y: 112 },
+      { id: "R", label: "R", x: 42, y: 112 },
+    ],
+    ratings: [],
+    powers: [],
+    hasVolt: true,
+    init: { rating: 0, power: 0, on: false },
+  },
   tomada: {
     label: "Tomada 2P+T",
     short: "Tomada",
@@ -354,7 +371,7 @@ export const DEFS: Record<CompType, CompDef> = {
 export const CATEGORIES: { id: Category; label: string; types: CompType[] }[] = [
   { id: "quadro", label: "Quadro de distribuição", types: ["disj1", "disj2", "dr", "dps", "barra_n", "barra_pe"] },
   { id: "iluminacao", label: "Lâmpadas", types: ["lamp_inc", "lamp_hal", "lamp_led"] },
-  { id: "comando", label: "Interruptores e sensores", types: ["int_simples", "int_duplo", "int_paralelo", "int_inter", "sensor"] },
+  { id: "comando", label: "Interruptores e sensores", types: ["int_simples", "int_duplo", "int_paralelo", "int_inter", "sensor", "rele_foto"] },
   { id: "tomadas", label: "Tomadas e cargas", types: ["tomada", "chuveiro"] },
 ];
 
@@ -446,6 +463,8 @@ export function wireLength(wire: Wire, byId: Map<string, Comp>): number {
 export const isLamp = (t: CompType) => t === "lamp_inc" || t === "lamp_hal" || t === "lamp_led";
 export const isSwitch = (t: CompType) =>
   t === "int_simples" || t === "int_duplo" || t === "int_paralelo" || t === "int_inter";
+/** Comandos automáticos: precisam de fase e neutro e ligam a carga pelo parafuso R. */
+export const isAuto = (t: CompType) => t === "sensor" || t === "rele_foto";
 export const isBreaker = (t: CompType) => t === "disj1" || t === "disj2";
 
 export function caption(c: Comp): string {
@@ -458,6 +477,7 @@ export function caption(c: Comp): string {
     return `Tomada ${c.rating} A${c.power > 0 && ap ? ` · ${ap.label}` : ""}`;
   }
   if (c.type === "sensor") return `Sensor de presença · ${c.volt} V`;
+  if (c.type === "rele_foto") return `Relé fotoelétrico · ${c.volt} V`;
   if (c.type === "chuveiro") return `Chuveiro · ${c.power} W · ${c.volt} V`;
   return d.short;
 }

@@ -2,6 +2,7 @@
 import {
   DEFS,
   gaugeOf,
+  isAuto,
   isBreaker,
   isLamp,
   isSwitch,
@@ -169,7 +170,8 @@ function build(comps: Comp[], wires: Wire[], phaseVolt: number, byId: Map<string
         add(t("A2"), t(c.pos === 0 ? "B2" : "B1"), RC, c.id, "p1");
         break;
       case "sensor":
-        // Eletrônica do sensor entre fase e neutro; o relé só fecha com presença e com o sensor alimentado.
+      case "rele_foto":
+        // Eletrônica entre fase e neutro; o contato só fecha quando acionado (presença ou escuro) e alimentado.
         add(t("F"), t("N"), (c.volt * c.volt) / SENSOR_W, c.id, "load");
         if (c.on && !unpowered.has(c.id)) add(t("F"), t("R"), RC, c.id, "p0");
         break;
@@ -293,7 +295,7 @@ export function simulate(input: SimInput): SimResult {
     return Math.hypot(a.re + b.re, a.im + b.im);
   };
   const loadV = (c: Comp) => {
-    const [a, b] = c.type === "tomada" || c.type === "sensor" ? ["F", "N"] : ["A", "B"];
+    const [a, b] = c.type === "tomada" || isAuto(c.type) ? ["F", "N"] : ["A", "B"];
     return mag(sub(volt(`${c.id}:${a}`), volt(`${c.id}:${b}`)));
   };
 
@@ -302,7 +304,7 @@ export function simulate(input: SimInput): SimResult {
     // Sensor sem fase e neutro não tem energia para fechar o relé.
     let lost = false;
     for (const c of comps) {
-      if (c.type !== "sensor" || unpowered.has(c.id) || loadV(c) >= c.volt * 0.5) continue;
+      if (!isAuto(c.type) || unpowered.has(c.id) || loadV(c) >= c.volt * 0.5) continue;
       unpowered.add(c.id);
       lost = true;
     }
@@ -368,7 +370,7 @@ export function simulate(input: SimInput): SimResult {
       r.residual = residual(c);
     } else if (c.type === "dps") {
       r.v = mag(sub(tv("L"), tv("PE")));
-    } else if (c.type === "sensor") {
+    } else if (isAuto(c.type)) {
       r.v = loadV(c);
       r.i = mag(I(c.id, "p0"));
     } else if (isSwitch(c.type)) {
@@ -475,12 +477,13 @@ export function simulate(input: SimInput): SimResult {
     }
     if ((c.type === "tomada" || c.type === "chuveiro") && c.power > 0 && r.v > c.volt * 1.15)
       warn("erro", `Tensão de ${n1(r.v)} V acima da nominal do aparelho (${c.volt} V).`, c.id, null);
-    if (c.type === "sensor") {
+    if (isAuto(c.type)) {
+      const name = c.type === "sensor" ? "sensor" : "relé fotoelétrico";
       const wired = d.terminals.some((t) => attached(c.id, t.id).length > 0);
       if (r.v > c.volt * 1.15)
-        warn("erro", `Sensor de ${c.volt} V ligado em ${n1(r.v)} V: a tensão é alta demais para ele.`, c.id, null);
+        warn("erro", `${name[0]?.toUpperCase() ?? ""}${name.slice(1)} de ${c.volt} V ligado em ${n1(r.v)} V: a tensão é alta demais para ele.`, c.id, null);
       else if (wired && fonte?.on && unpowered.has(c.id))
-        warn("aviso", "O sensor precisa de fase (F) e neutro (N) ligados para funcionar.", c.id, null);
+        warn("aviso", `O ${name} precisa de fase (F) e neutro (N) ligados para funcionar.`, c.id, null);
     }
     if (c.type === "chuveiro" && r.v > 10 && peRoot !== null && find(`${c.id}:PE`) !== peRoot)
       warn("aviso", "Chuveiro sem condutor de proteção (terra) ligado.", c.id, null);

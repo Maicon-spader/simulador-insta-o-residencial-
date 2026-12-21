@@ -23,6 +23,8 @@ export const INFO: Record<CompType, string> = {
     "Vai no meio de dois interruptores paralelos para comandar a mesma lâmpada de três ou mais lugares.",
   sensor:
     "Acende a lâmpada sozinho quando alguém passa na frente dele e apaga quando a pessoa vai embora. Precisa de fase (F) e neutro (N) para funcionar; o parafuso R leva a energia até a lâmpada.",
+  rele_foto:
+    "Tem um 'olho' que percebe a luz do dia: quando escurece ele acende a lâmpada sozinho, e quando amanhece ele apaga. Muito usado em postes e luzes de jardim. Precisa de fase (F) e neutro (N); o parafuso R leva a energia até a lâmpada.",
   tomada:
     "Onde ligamos os aparelhos. Tem três furos: fase, neutro e terra. Escolha um aparelho para ver quanta corrente ele puxa.",
   chuveiro:
