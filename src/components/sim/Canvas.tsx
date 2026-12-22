@@ -7,6 +7,7 @@ import {
   caption,
   colorOf,
   gaugeOf,
+  placement,
   terminalPos,
   wirePoints,
   type Comp,
@@ -64,6 +65,17 @@ export function roundedPath(pts: Pt[], r = 16): string {
     d += ` L${a.x} ${a.y} Q${p.x} ${p.y} ${b.x} ${b.y}`;
   }
   return d;
+}
+
+/** Desenho da peça inclinado para acompanhar a parede, o teto ou o piso. */
+function artTransform(c: Comp): string {
+  const m = placement(c);
+  return `matrix(${m.a} ${m.b} ${m.c} ${m.d} ${m.e} ${m.f})`;
+}
+/** A legenda fica reta, logo abaixo da peça. */
+function captionTransform(c: Comp): string {
+  const m = placement(c);
+  return `translate(${m.cx} ${m.cy + m.halfH}) scale(${c.scale})`;
 }
 
 const poly = (pts: Pt[]) => pts.map((q) => `${q.x},${q.y}`).join(" ");
@@ -365,12 +377,14 @@ export function Canvas(p: Props) {
             const d = DEFS[c.type];
             const sel = p.selection?.kind === "comp" && p.selection.id === c.id;
             return (
-              <g key={c.id} data-comp={c.id} data-testid={`comp-${c.id}`} transform={`translate(${c.x} ${c.y}) scale(${c.scale})`} style={{ cursor: "move" }}>
+              <g key={c.id} data-comp={c.id} data-testid={`comp-${c.id}`} style={{ cursor: "move" }}>
+                <g transform={artTransform(c)}>
                 {sel && (
                   <rect x={-8} y={-8} width={d.w + 16} height={d.h + 16} rx={12} fill="none" stroke="#ffb400" strokeWidth={4} strokeDasharray="10 6" />
                 )}
                 <CompArt comp={c} reading={p.sim.comps[c.id] ?? null} onAction={(a) => p.onAction(c.id, a)} />
-                <text x={d.w / 2} y={d.h + 17} textAnchor="middle" fontSize={13} fontWeight={700} fill="#4b4638" style={{ pointerEvents: "none" }}>
+                </g>
+                <text transform={captionTransform(c)} y={17} textAnchor="middle" fontSize={13} fontWeight={700} fill="#4b4638" style={{ pointerEvents: "none" }}>
                   {caption(c)}
                 </text>
               </g>
@@ -419,6 +433,7 @@ export function Canvas(p: Props) {
               const start = p.pending?.from.comp === c.id && p.pending.from.term === t.id;
               const probe = p.probes.findIndex((q) => q.comp === c.id && q.term === t.id);
               const top = t.y < d.h / 2;
+              const at = terminalPos(c, t.id);
               return (
                 <g
                   key={`${c.id}:${t.id}`}
@@ -426,7 +441,7 @@ export function Canvas(p: Props) {
                   data-testid={`term-${c.id}-${t.id}`}
                   role="button"
                   aria-label={`Terminal ${t.label || t.id} de ${d.label}`}
-                  transform={`translate(${c.x + t.x * c.scale} ${c.y + t.y * c.scale})`}
+                  transform={`translate(${at.x} ${at.y})`}
                   style={{ cursor: "crosshair" }}
                   onClick={() => p.onTerminal({ comp: c.id, term: t.id })}
                 >

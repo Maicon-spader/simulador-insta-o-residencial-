@@ -1,4 +1,7 @@
 // Modelo de dados do simulador: componentes, terminais, condutores e catálogos.
+import { tiltAt } from "./perspective";
+
+export { WORLD_H, WORLD_W } from "./perspective";
 
 export type CompType =
   | "fonte"
@@ -80,8 +83,6 @@ export interface Wire {
   points: Pt[];
 }
 
-export const WORLD_W = 2000;
-export const WORLD_H = 1100;
 /** Escala do ambiente: pixels por metro. */
 export const PX_PER_M = 320;
 
@@ -436,9 +437,47 @@ export function makeComp(type: CompType, id: string, x: number, y: number, phase
   };
 }
 
+/** Como o desenho da peça vai para o cômodo: tamanho + inclinação da superfície onde ela está. */
+export interface Placement {
+  /** Matriz (a, b, c, d, e, f) que leva um ponto do desenho para o cômodo. */
+  a: number;
+  b: number;
+  c: number;
+  d: number;
+  e: number;
+  f: number;
+  /** Centro da peça e meia altura ocupada no cômodo. */
+  cx: number;
+  cy: number;
+  halfH: number;
+}
+
+export function placement(comp: Comp): Placement {
+  const def = DEFS[comp.type];
+  const hw = (def.w * comp.scale) / 2;
+  const hh = (def.h * comp.scale) / 2;
+  const cx = comp.x + hw;
+  const cy = comp.y + hh;
+  const t = tiltAt(cx, cy);
+  return {
+    a: t.a * comp.scale,
+    b: t.b * comp.scale,
+    c: t.c * comp.scale,
+    d: t.d * comp.scale,
+    e: cx - t.a * hw - t.c * hh,
+    f: cy - t.b * hw - t.d * hh,
+    cx,
+    cy,
+    halfH: Math.abs(t.b) * hw + Math.abs(t.d) * hh,
+  };
+}
+
 export function terminalPos(comp: Comp, term: string): Pt {
   const t = DEFS[comp.type].terminals.find((x) => x.id === term);
-  return { x: comp.x + (t?.x ?? 0) * comp.scale, y: comp.y + (t?.y ?? 0) * comp.scale };
+  const m = placement(comp);
+  const x = t?.x ?? 0;
+  const y = t?.y ?? 0;
+  return { x: m.a * x + m.c * y + m.e, y: m.b * x + m.d * y + m.f };
 }
 
 export function wirePoints(wire: Wire, byId: Map<string, Comp>): Pt[] {

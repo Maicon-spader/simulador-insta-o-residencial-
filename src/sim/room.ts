@@ -1,15 +1,9 @@
 // Geometria do cômodo (três paredes em perspectiva) e desvio dos fios em volta da porta e da janela.
-import { WORLD_H, WORLD_W, type Pt } from "./model";
+import type { Pt } from "./model";
+import { BACK, WORLD_H, WORLD_W, type Rect } from "./perspective";
 
-export interface Rect {
-  x1: number;
-  y1: number;
-  x2: number;
-  y2: number;
-}
+export { BACK, type Rect };
 
-/** Parede do fundo. */
-export const BACK: Rect = { x1: 520, y1: 200, x2: 1480, y2: 900 };
 export const WINDOW: Rect = { x1: 1090, y1: 310, x2: 1410, y2: 610 };
 export const QUADRO: Rect = { x1: 545, y1: 225, x2: 1005, y2: 625 };
 

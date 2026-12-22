@@ -37,7 +37,9 @@ describe("passagem dos fios", () => {
 
 describe("tamanho da peça", () => {
   it("os parafusos acompanham o tamanho escolhido", () => {
-    const c = { ...makeComp("int_simples", "i", 100, 100, 127), scale: 1.5 };
-    expect(terminalPos(c, "B")).toEqual({ x: 100 + 42 * 1.5, y: 100 + 112 * 1.5 });
+    const c = { ...makeComp("int_simples", "i", 700, 650, 127), scale: 1.5 };
+    const at = terminalPos(c, "B");
+    expect(at.x).toBeCloseTo(700 + 42 * 1.5, 6);
+    expect(at.y).toBeCloseTo(650 + 112 * 1.5, 6);
   });
 });
