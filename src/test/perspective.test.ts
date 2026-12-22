@@ -36,13 +36,10 @@ describe("peças acompanham o ângulo do cômodo", () => {
     expect(r.b).toBeCloseTo(-l.b, 6);
   });
 
-  it("no teto e no piso os lados da peça apontam para o fundo do cômodo", () => {
-    expect(tiltAt(1000, 80).c).toBeCloseTo(0, 6);
-    expect(tiltAt(400, 80).c).toBeGreaterThan(0);
-    expect(tiltAt(1600, 80).c).toBeLessThan(0);
-    expect(tiltAt(400, 1020).c).toBeLessThan(0);
-    expect(tiltAt(1600, 1020).c).toBeGreaterThan(0);
-    expect(tiltAt(400, 80).b).toBe(0);
+  it("no teto e no piso a peça fica reta", () => {
+    const straight = { a: 1, b: 0, c: 0, d: 1 };
+    for (const [x, y] of [[1000, 80], [400, 80], [1600, 80], [400, 1020], [1600, 1020], [260, 60]] as const)
+      expect(tiltAt(x, y)).toEqual(straight);
   });
 
   it("os parafusos acompanham a inclinação e o centro da peça não sai do lugar", () => {
