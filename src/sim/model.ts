@@ -1,5 +1,5 @@
 // Modelo de dados do simulador: componentes, terminais, condutores e catálogos.
-import { tiltAt } from "./perspective";
+import { surfaceAt, tiltAt } from "./perspective";
 
 export { WORLD_H, WORLD_W } from "./perspective";
 
@@ -458,7 +458,10 @@ export function placement(comp: Comp): Placement {
   const hh = (def.h * comp.scale) / 2;
   const cx = comp.x + hw;
   const cy = comp.y + hh;
-  const t = tiltAt(cx, cy);
+  // Lâmpadas e sensores ficam retos no teto e no piso; as outras peças acompanham o ângulo.
+  const s = surfaceAt(cx, cy);
+  const flat = (s === "teto" || s === "piso") && (isLamp(comp.type) || isAuto(comp.type));
+  const t = flat ? { a: 1, b: 0, c: 0, d: 1 } : tiltAt(cx, cy);
   return {
     a: t.a * comp.scale,
     b: t.b * comp.scale,

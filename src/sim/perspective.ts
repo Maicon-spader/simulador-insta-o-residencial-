@@ -48,13 +48,17 @@ const bTR = { x: BACK.x2, y: BACK.y1 };
 const bBL = { x: BACK.x1, y: BACK.y2 };
 const bBR = { x: BACK.x2, y: BACK.y2 };
 
-const VANISH: Record<"esquerda" | "direita", P> = {
+const VANISH: Record<Exclude<Surface, "fundo">, P> = {
   esquerda: meet(TL, bTL, BL, bBL),
   direita: meet(TR, bTR, BR, bBR),
+  teto: meet(TL, bTL, TR, bTR),
+  piso: meet(BL, bBL, BR, bBR),
 };
 
 /** Quanto a peça "encolhe" na direção que se afasta de quem olha. */
 export const DEPTH = 0.8;
+/** No teto e no piso a peça nunca deita mais do que isto (parte vertical mínima da direção). */
+const MIN_UP = 0.75;
 
 /** Inclinação da peça: (a, b) é para onde vai o lado horizontal e (c, d) o lado vertical. */
 export interface Tilt {
@@ -64,17 +68,25 @@ export interface Tilt {
   d: number;
 }
 
-/** Inclinação que faz uma peça centrada em (x, y) acompanhar a parede lateral; no fundo, no teto e no piso ela fica reta. */
+/** Inclinação que faz uma peça centrada em (x, y) acompanhar a parede, o teto ou o piso. */
 export function tiltAt(x: number, y: number): Tilt {
   const s = surfaceAt(x, y);
-  if (s !== "esquerda" && s !== "direita") return { a: 1, b: 0, c: 0, d: 1 };
+  if (s === "fundo") return { a: 1, b: 0, c: 0, d: 1 };
   const v = VANISH[s];
   let dx = v.x - x;
   let dy = v.y - y;
   const len = Math.hypot(dx, dy) || 1;
   dx = (dx / len) * DEPTH;
   dy = (dy / len) * DEPTH;
-  // Nas paredes laterais as linhas horizontais apontam para o fundo do cômodo.
-  const sign = dx < 0 ? -1 : 1;
-  return { a: dx * sign, b: dy * sign, c: 0, d: 1 };
+  if (s === "esquerda" || s === "direita") {
+    // Nas paredes laterais as linhas horizontais apontam para o fundo do cômodo.
+    const sign = dx < 0 ? -1 : 1;
+    return { a: dx * sign, b: dy * sign, c: 0, d: 1 };
+  }
+  // No teto e no piso são as linhas verticais que apontam para o fundo.
+  // Perto dos cantos a inclinação é limitada para a peça não ficar achatada demais.
+  const sign = dy < 0 ? -1 : 1;
+  const up = Math.max(Math.abs(dy) / DEPTH, MIN_UP);
+  const side = Math.sqrt(1 - up * up) * Math.sign(dx * sign);
+  return { a: 1, b: 0, c: side * DEPTH, d: up * DEPTH };
 }

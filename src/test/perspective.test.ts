@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { makeComp, placement, terminalPos } from "@/sim/model";
+import { DEFS, makeComp, placement, terminalPos, type CompType } from "@/sim/model";
 import { BACK, surfaceAt, tiltAt } from "@/sim/perspective";
 
 describe("peças acompanham o ângulo do cômodo", () => {
@@ -36,10 +36,31 @@ describe("peças acompanham o ângulo do cômodo", () => {
     expect(r.b).toBeCloseTo(-l.b, 6);
   });
 
-  it("no teto e no piso a peça fica reta", () => {
-    const straight = { a: 1, b: 0, c: 0, d: 1 };
-    for (const [x, y] of [[1000, 80], [400, 80], [1600, 80], [400, 1020], [1600, 1020], [260, 60]] as const)
-      expect(tiltAt(x, y)).toEqual(straight);
+  it("no teto e no piso os lados da peça apontam para o fundo do cômodo", () => {
+    expect(tiltAt(1000, 80).c).toBeCloseTo(0, 6);
+    expect(tiltAt(400, 80).c).toBeGreaterThan(0);
+    expect(tiltAt(1600, 80).c).toBeLessThan(0);
+    expect(tiltAt(400, 1020).c).toBeLessThan(0);
+    expect(tiltAt(1600, 1020).c).toBeGreaterThan(0);
+    expect(tiltAt(400, 80).b).toBe(0);
+  });
+
+  it("lâmpadas e sensores ficam retos no teto e no piso; as outras peças se inclinam", () => {
+    // Centro da peça em (400, 80) no teto e em (400, 1020) no piso.
+    const at = (type: CompType, cy: number) => {
+      const d = DEFS[type];
+      return placement(makeComp(type, "p", 400 - d.w / 2, cy - d.h / 2, 127));
+    };
+    for (const cy of [80, 1020]) {
+      for (const type of ["lamp_inc", "lamp_hal", "lamp_led", "sensor", "rele_foto"] as const) {
+        const m = at(type, cy);
+        expect([m.a, m.b, m.c, m.d]).toEqual([1, 0, 0, 1]);
+      }
+      for (const type of ["int_simples", "tomada", "chuveiro"] as const) expect(at(type, cy).c).not.toBe(0);
+    }
+    // Na parede lateral a lâmpada continua acompanhando o ângulo.
+    const d = DEFS.lamp_led;
+    expect(placement(makeComp("lamp_led", "p", 200 - d.w / 2, 300 - d.h / 2, 127)).b).toBeGreaterThan(0);
   });
 
   it("os parafusos acompanham a inclinação e o centro da peça não sai do lugar", () => {
