@@ -184,3 +184,103 @@ describe("simulador de circuitos", () => {
     expect(r.warnings.some((x) => x.text.includes("azul-claro"))).toBe(true);
   });
 });
+
+describe("lâmpada tubular LED", () => {
+  const wires = [w("s:F1", "l:A"), w("l:B", "s:N", 2.5, "azul")];
+  it("consome a potência escolhida em 127 V e em 220 V", () => {
+    expect(run([c("fonte", "s"), c("lamp_tub", "l", { power: 18 })], wires).comps["l"]?.p).toBeCloseTo(18, 0);
+    expect(run([c("fonte", "s"), c("lamp_tub", "l", { power: 36, volt: 220 })], wires, 220).comps["l"]?.p).toBeCloseTo(36, 0);
+  });
+  it("queima se for de 127 V e receber 220 V", () => {
+    const r = run([c("fonte", "s"), c("lamp_tub", "l", { volt: 127 })], wires, 220);
+    expect(r.events.some((e) => e.compId === "l" && e.kind === "queima")).toBe(true);
+  });
+});
+
+describe("campainha", () => {
+  const wires = [w("s:F1", "i:A"), w("i:B", "k:A"), w("k:B", "s:N", 2.5, "azul")];
+  const ring = (on: boolean, phaseVolt: number, volt: number) =>
+    run([c("fonte", "s"), c("int_simples", "i", { on }), c("campainha", "k", { volt })], wires, phaseVolt);
+  it("toca só com o botão apertado, em 127 V e em 220 V", () => {
+    expect(ring(false, 127, 127).comps["k"]?.v).toBeLessThan(1);
+    expect(ring(true, 127, 127).comps["k"]?.v).toBeCloseTo(127, 0);
+    const r = ring(true, 220, 220);
+    expect(r.comps["k"]?.v).toBeCloseTo(220, 0);
+    expect(r.warnings).toEqual([]);
+  });
+  it("campainha de 127 V em 220 V é marcada como erro", () => {
+    expect(ring(true, 220, 127).warnings.some((x) => x.compId === "k" && x.level === "erro")).toBe(true);
+  });
+});
+
+describe("interruptor com tomada", () => {
+  const wires = [
+    w("s:F1", "x:A"), w("x:B", "l:A"), w("l:B", "s:N", 2.5, "azul"),
+    w("s:F1", "x:F"), w("x:N", "s:N", 2.5, "azul"), w("x:PE", "s:PE", 2.5, "verde"),
+  ];
+  const circuit = (on: boolean) =>
+    run([c("fonte", "s"), c("int_tomada", "x", { on, power: 1000 }), c("lamp_led", "l")], wires);
+  it("a tecla comanda a lâmpada e a tomada continua com energia", () => {
+    const off = circuit(false);
+    expect(off.comps["l"]?.i).toBeLessThan(1e-4);
+    expect(off.comps["x"]?.i).toBeCloseTo(1000 / 127, 1);
+    const on = circuit(true);
+    expect(on.comps["l"]?.p).toBeCloseTo(9, 0);
+    expect(on.comps["x"]?.p).toBeCloseTo(1000, -1);
+    expect(on.warnings).toEqual([]);
+  });
+  it("avisa quando a tomada fica sem terra", () => {
+    const r = run(
+      [c("fonte", "s"), c("int_tomada", "x", { power: 1000 }), c("lamp_led", "l")],
+      wires.filter((x) => x.id !== "x:PE-s:PE"),
+    );
+    expect(r.warnings.some((x) => x.compId === "x" && x.text.includes("terra"))).toBe(true);
+  });
+});
+
+describe("dimmer", () => {
+  const wires = [w("s:F1", "d:A"), w("d:B", "l:A"), w("l:B", "s:N", 2.5, "azul")];
+  const at = (level: number) => run([c("fonte", "s"), c("dimmer", "d", { level }), c("lamp_inc", "l", { power: 100 })], wires);
+  it("no máximo a lâmpada recebe toda a potência e no zero apaga", () => {
+    expect(at(100).comps["l"]?.p).toBeCloseTo(100, 0);
+    expect(at(0).comps["l"]?.p).toBeLessThan(0.01);
+  });
+  it("na metade a lâmpada recebe metade da potência, sem aviso de erro", () => {
+    const r = at(50);
+    expect(r.comps["l"]?.p).toBeCloseTo(50, 0);
+    expect(r.warnings).toEqual([]);
+    expect(at(25).comps["l"]?.p).toBeCloseTo(25, 0);
+  });
+});
+
+describe("minuteria", () => {
+  const base = [w("s:F1", "m:L"), w("m:N", "s:N", 2.5, "azul"), w("m:Lo", "l:A"), w("l:B", "s:N", 2.5, "azul")];
+  const circuit = (patch: Partial<Comp>, phaseVolt = 127, wires = base, button = false) =>
+    run(
+      [c("fonte", "s"), c("minuteria", "m", { volt: phaseVolt, ...patch }), c("lamp_led", "l", { volt: phaseVolt }), c("int_simples", "b", { on: button })],
+      wires,
+      phaseVolt,
+    );
+  it("parada não acende; com o botão dela apertado acende, em 127 V e em 220 V", () => {
+    const idle = circuit({ on: false });
+    expect(idle.comps["l"]?.i).toBeLessThan(1e-4);
+    expect(idle.warnings).toEqual([]);
+    expect(circuit({ on: true }).comps["l"]?.p).toBeCloseTo(9, 0);
+    expect(circuit({ on: true }, 220).comps["l"]?.p).toBeCloseTo(9, 0);
+  });
+  it("um botão ligando RN à fase ou ao neutro dá a partida", () => {
+    const fase = [...base, w("s:F1", "b:A"), w("b:B", "m:RN")];
+    expect(circuit({}, 127, fase, false).comps["l"]?.i).toBeLessThan(1e-4);
+    expect(circuit({}, 127, fase, true).comps["l"]?.p).toBeCloseTo(9, 0);
+    const neutro = [...base, w("s:N", "b:A", 2.5, "azul"), w("b:B", "m:RN")];
+    expect(circuit({}, 127, neutro, false).comps["l"]?.i).toBeLessThan(1e-4);
+    expect(circuit({}, 127, neutro, true).comps["l"]?.p).toBeCloseTo(9, 0);
+  });
+  it("sem neutro não funciona e avisa; de 127 V em 220 V é erro", () => {
+    const r = circuit({ on: true }, 127, base.filter((x) => x.id !== "m:N-s:N"));
+    expect(r.comps["l"]?.i).toBeLessThan(1e-4);
+    expect(r.warnings.some((x) => x.compId === "m" && x.text.includes("neutro"))).toBe(true);
+    const hi = run([c("fonte", "s"), c("minuteria", "m", { volt: 127 })], [w("s:F1", "m:L"), w("m:N", "s:N", 2.5, "azul")], 220);
+    expect(hi.warnings.some((x) => x.compId === "m" && x.level === "erro")).toBe(true);
+  });
+});

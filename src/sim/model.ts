@@ -14,14 +14,19 @@ export type CompType =
   | "lamp_inc"
   | "lamp_hal"
   | "lamp_led"
+  | "lamp_tub"
   | "int_simples"
   | "int_duplo"
   | "int_paralelo"
   | "int_inter"
   | "sensor"
   | "rele_foto"
+  | "int_tomada"
+  | "dimmer"
+  | "minuteria"
   | "tomada"
-  | "chuveiro";
+  | "chuveiro"
+  | "campainha";
 
 export type Category = "quadro" | "iluminacao" | "comando" | "tomadas";
 
@@ -62,6 +67,8 @@ export interface Comp {
   burned: boolean;
   /** Tamanho da peça no ambiente (1 = normal). */
   scale: number;
+  /** Intensidade escolhida no dimmer (0 a 100 %). */
+  level: number;
 }
 
 export interface TermRef {
@@ -82,6 +89,9 @@ export interface Wire {
   gauge: number;
   points: Pt[];
 }
+
+/** Tempo que a minuteria fica ligada depois de apertar o botão (segundos). */
+export const MINUTERIA_S = 10;
 
 /** Escala do ambiente: pixels por metro. */
 export const PX_PER_M = 320;
@@ -246,6 +256,21 @@ export const DEFS: Record<CompType, CompDef> = {
     hasVolt: true,
     init: { rating: 0, power: 9, on: true },
   },
+  lamp_tub: {
+    label: "Lâmpada tubular LED",
+    short: "Tubular LED",
+    category: "iluminacao",
+    w: 220,
+    h: 70,
+    terminals: [
+      { id: "A", label: "", x: 95, y: 13 },
+      { id: "B", label: "", x: 125, y: 13 },
+    ],
+    ratings: [],
+    powers: [9, 18, 36],
+    hasVolt: true,
+    init: { rating: 0, power: 18, on: true },
+  },
   int_simples: {
     label: "Interruptor simples",
     short: "Simples",
@@ -335,6 +360,54 @@ export const DEFS: Record<CompType, CompDef> = {
     hasVolt: true,
     init: { rating: 0, power: 0, on: false },
   },
+  int_tomada: {
+    label: "Interruptor com tomada",
+    short: "Interruptor + tomada",
+    category: "comando",
+    w: 84,
+    h: 124,
+    terminals: [
+      { id: "A", label: "", x: 16, y: 12 },
+      { id: "B", label: "", x: 16, y: 112 },
+      { id: "F", label: "F", x: 44, y: 12 },
+      { id: "N", label: "N", x: 68, y: 12 },
+      { id: "PE", label: "PE", x: 56, y: 112 },
+    ],
+    ratings: [10, 20],
+    powers: APPLIANCES.map((a) => a.power),
+    hasVolt: true,
+    init: { rating: 10, power: 0, on: false },
+  },
+  dimmer: {
+    label: "Dimmer (controle de brilho)",
+    short: "Dimmer",
+    category: "comando",
+    w: 84,
+    h: 124,
+    terminals: [
+      { id: "A", label: "", x: 42, y: 12 },
+      { id: "B", label: "", x: 42, y: 112 },
+    ],
+    ...none,
+    init: { rating: 0, power: 0, on: true },
+  },
+  minuteria: {
+    label: "Minuteria",
+    short: "Minuteria",
+    category: "comando",
+    w: 84,
+    h: 124,
+    terminals: [
+      { id: "L", label: "L", x: 20, y: 12 },
+      { id: "N", label: "N", x: 64, y: 12 },
+      { id: "Lo", label: "Lo", x: 20, y: 112 },
+      { id: "RN", label: "RN", x: 64, y: 112 },
+    ],
+    ratings: [],
+    powers: [],
+    hasVolt: true,
+    init: { rating: 0, power: 0, on: false },
+  },
   tomada: {
     label: "Tomada 2P+T",
     short: "Tomada",
@@ -367,13 +440,28 @@ export const DEFS: Record<CompType, CompDef> = {
     hasVolt: true,
     init: { rating: 0, power: 5500, on: true },
   },
+  campainha: {
+    label: "Campainha",
+    short: "Campainha",
+    category: "tomadas",
+    w: 84,
+    h: 124,
+    terminals: [
+      { id: "A", label: "", x: 24, y: 12 },
+      { id: "B", label: "", x: 60, y: 12 },
+    ],
+    ratings: [],
+    powers: [],
+    hasVolt: true,
+    init: { rating: 0, power: 10, on: true },
+  },
 };
 
 export const CATEGORIES: { id: Category; label: string; types: CompType[] }[] = [
   { id: "quadro", label: "Quadro de distribuição", types: ["disj1", "disj2", "dr", "dps", "barra_n", "barra_pe"] },
-  { id: "iluminacao", label: "Lâmpadas", types: ["lamp_inc", "lamp_hal", "lamp_led"] },
-  { id: "comando", label: "Interruptores e sensores", types: ["int_simples", "int_duplo", "int_paralelo", "int_inter", "sensor", "rele_foto"] },
-  { id: "tomadas", label: "Tomadas e cargas", types: ["tomada", "chuveiro"] },
+  { id: "iluminacao", label: "Lâmpadas", types: ["lamp_inc", "lamp_hal", "lamp_led", "lamp_tub"] },
+  { id: "comando", label: "Interruptores e sensores", types: ["int_simples", "int_duplo", "int_paralelo", "int_inter", "int_tomada", "dimmer", "sensor", "rele_foto", "minuteria"] },
+  { id: "tomadas", label: "Tomadas e cargas", types: ["tomada", "chuveiro", "campainha"] },
 ];
 
 export const VOLTS = [127, 220];
@@ -434,6 +522,7 @@ export function makeComp(type: CompType, id: string, x: number, y: number, phase
     tripped: false,
     burned: false,
     scale: 1,
+    level: 100,
   };
 }
 
@@ -502,9 +591,11 @@ export function wireLength(wire: Wire, byId: Map<string, Comp>): number {
   return Math.max(len / PX_PER_M, 0.1);
 }
 
-export const isLamp = (t: CompType) => t === "lamp_inc" || t === "lamp_hal" || t === "lamp_led";
+export const isLamp = (t: CompType) => t === "lamp_inc" || t === "lamp_hal" || t === "lamp_led" || t === "lamp_tub";
 export const isSwitch = (t: CompType) =>
-  t === "int_simples" || t === "int_duplo" || t === "int_paralelo" || t === "int_inter";
+  t === "int_simples" || t === "int_duplo" || t === "int_paralelo" || t === "int_inter" || t === "dimmer";
+/** Peças que têm uma tomada (fase, neutro e terra). */
+export const isOutlet = (t: CompType) => t === "tomada" || t === "int_tomada";
 /** Comandos automáticos: precisam de fase e neutro e ligam a carga pelo parafuso R. */
 export const isAuto = (t: CompType) => t === "sensor" || t === "rele_foto";
 export const isBreaker = (t: CompType) => t === "disj1" || t === "disj2";
@@ -514,12 +605,14 @@ export function caption(c: Comp): string {
   if (isBreaker(c.type)) return `${d.short} · C${c.rating}`;
   if (c.type === "dr") return `DR ${c.rating} A · 30 mA`;
   if (isLamp(c.type)) return `${d.short} · ${c.power} W · ${c.volt} V`;
-  if (c.type === "tomada") {
+  if (isOutlet(c.type)) {
     const ap = APPLIANCES.find((a) => a.power === c.power);
-    return `Tomada ${c.rating} A${c.power > 0 && ap ? ` · ${ap.label}` : ""}`;
+    return `${c.type === "tomada" ? "Tomada" : "Interruptor + tomada"} ${c.rating} A${c.power > 0 && ap ? ` · ${ap.label}` : ""}`;
   }
   if (c.type === "sensor") return `Sensor de presença · ${c.volt} V`;
   if (c.type === "rele_foto") return `Relé fotoelétrico · ${c.volt} V`;
+  if (c.type === "minuteria" || c.type === "campainha") return `${d.short} · ${c.volt} V`;
+  if (c.type === "dimmer") return `Dimmer · ${c.level}%`;
   if (c.type === "chuveiro") return `Chuveiro · ${c.power} W · ${c.volt} V`;
   return d.short;
 }

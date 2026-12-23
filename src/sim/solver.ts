@@ -5,6 +5,7 @@ import {
   isAuto,
   isBreaker,
   isLamp,
+  isOutlet,
   isSwitch,
   colorOf,
   wireLength,
@@ -72,6 +73,10 @@ const RS = 0.02; // impedância da rede (Ω)
 const RC = 0.002; // resistência de contato (Ω)
 /** Consumo do sensor de presença em espera (W). */
 const SENSOR_W = 1;
+/** Resistores internos da minuteria que "sentem" o botão ligado no parafuso RN (Ω). */
+const SENSE = 100000;
+/** Resistência de teste usada para ajustar o dimmer (Ω). */
+const PROBE = 100;
 const LEAK = 1e-9; // condutância de fuga numérica (S)
 const RHO = 0.0172; // resistividade do cobre (Ω·mm²/m)
 export const DR_SENS = 0.03; // 30 mA
@@ -93,7 +98,17 @@ interface Net {
   fixed: Map<number, Complex>;
 }
 
-function build(comps: Comp[], wires: Wire[], phaseVolt: number, byId: Map<string, Comp>, unpowered: Set<string>): Net {
+interface State {
+  /** Sensores e minuterias sem fase e neutro. */
+  unpowered: Set<string>;
+  /** Minuterias acionadas por um botão ligado no parafuso RN. */
+  triggered: Set<string>;
+  /** Resistência de cada dimmer para a intensidade escolhida. */
+  dimR: Map<string, number>;
+}
+
+function build(comps: Comp[], wires: Wire[], phaseVolt: number, byId: Map<string, Comp>, st: State): Net {
+  const { unpowered } = st;
   const idx = new Map<string, number>();
   const node = (k: string) => {
     let i = idx.get(k);
@@ -153,6 +168,7 @@ function build(comps: Comp[], wires: Wire[], phaseVolt: number, byId: Map<string
       case "lamp_inc":
       case "lamp_hal":
       case "lamp_led":
+      case "lamp_tub":
         if (!c.burned && c.power > 0) add(t("A"), t("B"), (c.volt * c.volt) / c.power, c.id, "load");
         break;
       case "int_simples":
@@ -175,9 +191,24 @@ function build(comps: Comp[], wires: Wire[], phaseVolt: number, byId: Map<string
         add(t("F"), t("N"), (c.volt * c.volt) / SENSOR_W, c.id, "load");
         if (c.on && !unpowered.has(c.id)) add(t("F"), t("R"), RC, c.id, "p0");
         break;
+      case "minuteria":
+        add(t("L"), t("N"), (c.volt * c.volt) / SENSOR_W, c.id, "load");
+        // Sem botão ligado, o parafuso RN fica "no meio" entre fase e neutro.
+        add(t("L"), t("RN"), SENSE, c.id, "up");
+        add(t("RN"), t("N"), SENSE, c.id, "down");
+        if ((c.on || st.triggered.has(c.id)) && !unpowered.has(c.id)) add(t("L"), t("Lo"), RC, c.id, "p0");
+        break;
+      case "dimmer":
+        if (c.level > 0) add(t("A"), t("B"), st.dimR.get(c.id) ?? RC, c.id, "p0");
+        break;
+      case "int_tomada":
+        if (c.on) add(t("A"), t("B"), RC, c.id, "p0");
+        if (c.power > 0) add(t("F"), t("N"), (c.volt * c.volt) / c.power, c.id, "load");
+        break;
       case "tomada":
         if (c.power > 0) add(t("F"), t("N"), (c.volt * c.volt) / c.power, c.id, "load");
         break;
+      case "campainha":
       case "chuveiro":
         if (c.power > 0) add(t("A"), t("B"), (c.volt * c.volt) / c.power, c.id, "load");
         break;
@@ -270,8 +301,10 @@ export function simulate(input: SimInput): SimResult {
   const byId = new Map(comps.map((c) => [c.id, c]));
   const events: SimEvent[] = [];
 
-  const unpowered = new Set<string>();
-  let net = build(comps, input.wires, input.phaseVolt, byId, unpowered);
+  const st: State = { unpowered: new Set(), triggered: new Set(), dimR: new Map() };
+  const { unpowered } = st;
+  const timed = (c: Comp) => isAuto(c.type) || c.type === "minuteria";
+  let net = build(comps, input.wires, input.phaseVolt, byId, st);
   let V = solve(net);
   let cur = new Map<string, Complex>();
 
@@ -281,7 +314,7 @@ export function simulate(input: SimInput): SimResult {
   };
   const I = (ref: string, tag: string) => cur.get(`${ref}|${tag}`) ?? ZERO;
   const compute = () => {
-    net = build(comps, input.wires, input.phaseVolt, byId, unpowered);
+    net = build(comps, input.wires, input.phaseVolt, byId, st);
     V = solve(net);
     cur = new Map();
     for (const e of net.els) {
@@ -295,20 +328,52 @@ export function simulate(input: SimInput): SimResult {
     return Math.hypot(a.re + b.re, a.im + b.im);
   };
   const loadV = (c: Comp) => {
-    const [a, b] = c.type === "tomada" || isAuto(c.type) ? ["F", "N"] : ["A", "B"];
+    const [a, b] = isOutlet(c.type) || isAuto(c.type) ? ["F", "N"] : c.type === "minuteria" ? ["L", "N"] : ["A", "B"];
     return mag(sub(volt(`${c.id}:${a}`), volt(`${c.id}:${b}`)));
+  };
+  // Dimmer: acha a resistência que deixa passar a parte escolhida da potência (com cargas resistivas,
+  // o resto do circuito visto pelo dimmer é uma fonte com uma resistência em série).
+  const tune = () => {
+    for (const c of comps) {
+      if (c.type !== "dimmer") continue;
+      st.dimR.delete(c.id);
+      if (c.level <= 0 || c.level >= 100) continue;
+      compute();
+      const i0 = mag(I(c.id, "p0"));
+      if (i0 < 1e-6) continue;
+      st.dimR.set(c.id, PROBE);
+      compute();
+      const i1 = mag(I(c.id, "p0"));
+      st.dimR.delete(c.id);
+      if (i0 - i1 < 1e-12) continue;
+      const rth = (i1 * PROBE - i0 * RC) / (i0 - i1);
+      const k = Math.sqrt(c.level / 100);
+      st.dimR.set(c.id, Math.max((rth + RC) / k - rth, RC));
+    }
   };
 
   for (let iter = 0; iter < 40; iter++) {
+    tune();
     compute();
     // Sensor sem fase e neutro não tem energia para fechar o relé.
     let lost = false;
     for (const c of comps) {
-      if (!isAuto(c.type) || unpowered.has(c.id) || loadV(c) >= c.volt * 0.5) continue;
+      if (!timed(c) || unpowered.has(c.id) || loadV(c) >= c.volt * 0.5) continue;
       unpowered.add(c.id);
       lost = true;
     }
     if (lost) continue;
+    // Minuteria: um botão que liga o parafuso RN à fase ou ao neutro dá a partida.
+    let pressed = false;
+    for (const c of comps) {
+      if (c.type !== "minuteria" || unpowered.has(c.id) || st.triggered.has(c.id)) continue;
+      const rn = volt(`${c.id}:RN`);
+      const near = Math.min(mag(sub(rn, volt(`${c.id}:L`))), mag(sub(rn, volt(`${c.id}:N`))));
+      if (near >= loadV(c) * 0.2) continue;
+      st.triggered.add(c.id);
+      pressed = true;
+    }
+    if (pressed) continue;
     let best: { c: Comp; ratio: number; kind: SimEvent["kind"]; value: number } | null = null;
     for (const c of comps) {
       if (!c.on) continue;
@@ -349,7 +414,7 @@ export function simulate(input: SimInput): SimResult {
   for (const c of comps) {
     const r: CompReading = { v: 0, i: 0, p: 0, residual: 0 };
     const tv = (t: string) => volt(`${c.id}:${t}`);
-    if (isLamp(c.type) || c.type === "tomada" || c.type === "chuveiro") {
+    if (isLamp(c.type) || isOutlet(c.type) || c.type === "chuveiro" || c.type === "campainha") {
       r.v = loadV(c);
       r.i = mag(I(c.id, "load"));
       r.p = r.v * r.i;
@@ -370,7 +435,7 @@ export function simulate(input: SimInput): SimResult {
       r.residual = residual(c);
     } else if (c.type === "dps") {
       r.v = mag(sub(tv("L"), tv("PE")));
-    } else if (isAuto(c.type)) {
+    } else if (timed(c)) {
       r.v = loadV(c);
       r.i = mag(I(c.id, "p0"));
     } else if (isSwitch(c.type)) {
@@ -448,6 +513,7 @@ export function simulate(input: SimInput): SimResult {
         (w.from.comp === compId && w.from.term === term) || (w.to.comp === compId && w.to.term === term),
     );
 
+  const dimming = comps.some((k) => k.type === "dimmer" && k.level < 100 && (readings[k.id]?.i ?? 0) > 1e-4);
   for (const c of comps) {
     const r = readings[c.id];
     if (!r) continue;
@@ -465,17 +531,19 @@ export function simulate(input: SimInput): SimResult {
     }
     if (isSwitch(c.type) && nRoot !== null && d.terminals.some((t) => find(`${c.id}:${t.id}`) === nRoot))
       warn("aviso", "O interruptor deve seccionar a fase, não o neutro.", c.id, null);
-    if (isLamp(c.type) && !c.burned && r.v > c.volt * 0.05 && r.v < c.volt * 0.85)
+    if (c.type === "int_tomada" && nRoot !== null && ["A", "B"].some((t) => find(`${c.id}:${t}`) === nRoot))
+      warn("aviso", "O interruptor deve seccionar a fase, não o neutro.", c.id, null);
+    if (isLamp(c.type) && !c.burned && !dimming && r.v > c.volt * 0.05 && r.v < c.volt * 0.85)
       warn("aviso", `Lâmpada com ${n1(r.v)} V (nominal ${c.volt} V): brilho fraco.`, c.id, null);
-    if (c.type === "tomada") {
+    if (isOutlet(c.type)) {
       if (r.i > c.rating)
         warn("erro", `Tomada de ${c.rating} A com ${n1(r.i)} A: sobrecarga na tomada.`, c.id, null);
       if (r.v > 10 && peRoot !== null && find(`${c.id}:PE`) !== peRoot)
         warn("aviso", "Tomada sem condutor de proteção (terra) ligado.", c.id, null);
-      if (d.terminals.some((t) => attached(c.id, t.id).some((w) => w.gauge < 2.5)))
+      if (["F", "N", "PE"].some((t) => attached(c.id, t).some((w) => w.gauge < 2.5)))
         warn("aviso", "Circuitos de tomadas exigem condutor de no mínimo 2,5 mm².", c.id, null);
     }
-    if ((c.type === "tomada" || c.type === "chuveiro") && c.power > 0 && r.v > c.volt * 1.15)
+    if ((isOutlet(c.type) || c.type === "chuveiro" || c.type === "campainha") && c.power > 0 && r.v > c.volt * 1.15)
       warn("erro", `Tensão de ${n1(r.v)} V acima da nominal do aparelho (${c.volt} V).`, c.id, null);
     if (isAuto(c.type)) {
       const name = c.type === "sensor" ? "sensor" : "relé fotoelétrico";
@@ -484,6 +552,13 @@ export function simulate(input: SimInput): SimResult {
         warn("erro", `${name[0]?.toUpperCase() ?? ""}${name.slice(1)} de ${c.volt} V ligado em ${n1(r.v)} V: a tensão é alta demais para ele.`, c.id, null);
       else if (wired && fonte?.on && unpowered.has(c.id))
         warn("aviso", `O ${name} precisa de fase (F) e neutro (N) ligados para funcionar.`, c.id, null);
+    }
+    if (c.type === "minuteria") {
+      const wired = d.terminals.some((t) => attached(c.id, t.id).length > 0);
+      if (r.v > c.volt * 1.15)
+        warn("erro", `Minuteria de ${c.volt} V ligada em ${n1(r.v)} V: a tensão é alta demais para ela.`, c.id, null);
+      else if (wired && fonte?.on && unpowered.has(c.id))
+        warn("aviso", "A minuteria precisa de fase (L) e neutro (N) ligados para funcionar.", c.id, null);
     }
     if (c.type === "chuveiro" && r.v > 10 && peRoot !== null && find(`${c.id}:PE`) !== peRoot)
       warn("aviso", "Chuveiro sem condutor de proteção (terra) ligado.", c.id, null);
